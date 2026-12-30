@@ -1,12 +1,12 @@
 [Desktop Entry]
-Version=1.0
+Version=0.0.1b
 Type=Application
 Name=AI WorkStation Mobile
 GenericName=AI Workstation
 Comment=Мобильная версия AI WorkStation
-Exec=/home/adam/.local/share/ai-workstation-mobile/run.sh
-TryExec=/home/adam/.local/share/ai-workstation-mobile/run.sh
-Icon=opencode-chat
+Exec=/root/.local/share/ai-workstation-mobile/run.sh
+TryExec=/root/.local/share/ai-workstation-mobile/run.sh
+Icon=/root/.local/share/ai-workstation-mobile/icon.svg
 Terminal=false
 Categories=Development;
 StartupNotify=true

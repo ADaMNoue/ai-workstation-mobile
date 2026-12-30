@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Local web server for the AI WorkStation app.
+"""Local web server for the AI WorkStation Mobile app.
 
 Serves the static UI on 127.0.0.1 and proxies /api/* to the running OpenCode
 service (adding the Basic auth header from ~/.config/opencode/service.json),
 including its SSE event stream.
 """
 import base64
+import datetime
 import http.client
 import json
+import mimetypes
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -19,10 +22,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
-OPENCODE_BIN = os.path.join(HOME, ".opencode", "bin", "opencode")
+
+
+def find_opencode_bin():
+    env_bin = os.environ.get("OPENCODE_BIN", "").strip()
+    if env_bin:
+        return env_bin
+    local_bin = os.path.join(HOME, ".opencode", "bin", "opencode")
+    if os.path.isfile(local_bin) and os.access(local_bin, os.X_OK):
+        return local_bin
+    return shutil.which("opencode") or local_bin
+
+
+OPENCODE_BIN = find_opencode_bin()
 SERVICE_CONFIG = os.path.join(HOME, ".config", "opencode", "service.json")
 CHAT_CONFIG = os.path.join(BASE_DIR, "chat-config.json")
-PORT = int(os.environ.get("OPENCODE_CHAT_PORT", "8742"))
+PORT = int(os.environ.get("OPENCODE_CHAT_PORT", "8741"))
 
 _service_url = os.environ.get("OPENCODE_SERVICE_URL")
 _service_url_ts = 0
@@ -80,11 +95,12 @@ def get_service_url(force=False):
 DEFAULT_CITY = "Екатеринбург"
 DEFAULT_LAT, DEFAULT_LON = 56.85733, 60.61529
 _widget_cache = {}
+_limits_cache = {"stats": None, "balances": None, "activeModel": None, "models": None}
 _cache_lock = threading.Lock()
 
 
 def _fetch_text(url, timeout=12):
-    req = urllib.request.Request(url, headers={"User-Agent": "AIWorkStation/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "AIWorkStationMobile/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8")
 
@@ -112,9 +128,73 @@ def get_auth_header():
         return None
 
 
+def opencode_api_request(method, path, payload=None, timeout=8):
+    url = get_service_url(force=True)
+    auth = get_auth_header()
+    if not url or not auth:
+        return None
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": auth, "Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+        return json.loads(raw) if raw.strip() else {}
+    except Exception as exc:
+        print(f"opencode api {method} {path} failed: {exc}", file=sys.stderr)
+        return None
+
+
+def opencode_api_json(path, timeout=8):
+    return opencode_api_request("GET", path, timeout=timeout)
+
+
+_cbr_cache = {"rates": None, "ts": 0.0}
+
+
+def get_cbr_rates():
+    now = time.time()
+    cached = _cbr_cache.get("rates")
+    if cached and now - _cbr_cache.get("ts", 0) < 3600:
+        return cached
+    try:
+        req = urllib.request.Request(
+            "https://www.cbr-xml-daily.ru/daily_json.js",
+            headers={"Accept": "application/json", "User-Agent": "AIWorkStationMobile/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+        valute = raw.get("Valute") or {}
+        rates = {}
+        for code in ("CNY", "USD"):
+            item = valute.get(code) or {}
+            value = float(item.get("Value"))
+            nominal = float(item.get("Nominal") or 1) or 1.0
+            rate = value / nominal
+            if rate > 0:
+                rates[code] = rate
+        if rates:
+            _cbr_cache["rates"] = rates
+            _cbr_cache["ts"] = now
+            return rates
+    except Exception as exc:
+        print(f"cbr rates failed: {exc}", file=sys.stderr)
+    return cached or {}
+
+
+def get_cny_rub_rate():
+    return get_cbr_rates().get("CNY")
+
+
+def get_usd_rub_rate():
+    return get_cbr_rates().get("USD")
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "AIWorkStation/1.0"
+    server_version = "AIWorkStationMobile/1.0"
 
     def log_message(self, fmt, *args):
         if os.environ.get("OPENCODE_CHAT_DEBUG"):
@@ -208,6 +288,217 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(502, json.dumps({"error": f"OpenCode service unavailable: {e}"}))
         return self._send(502, json.dumps({"error": "OpenCode service unavailable"}))
 
+    def _widget_limits(self):
+        providers_resp = opencode_api_json("/api/provider") or {}
+        providers = {}
+        if isinstance(providers_resp, dict):
+            for p in providers_resp.get("data") or []:
+                if isinstance(p, dict) and p.get("id"):
+                    providers[p["id"]] = "OpenCode" if p["id"] == "opencode" else (p.get("name") or p["id"])
+
+        models_resp = opencode_api_json("/api/model") or {}
+        raw_models = models_resp.get("data") if isinstance(models_resp, dict) else []
+        if not isinstance(raw_models, list):
+            raw_models = []
+        models = []
+        for m in raw_models:
+            if not isinstance(m, dict):
+                continue
+            if m.get("status") not in (None, "active") or m.get("enabled") is False:
+                continue
+            mid = m.get("modelID") or m.get("id")
+            pid = m.get("providerID") or m.get("provider") or ""
+            if not mid or not pid:
+                continue
+            costs = m.get("cost") if isinstance(m.get("cost"), list) else []
+            free = bool(costs) and all(
+                isinstance(c, dict) and c.get("input") == 0 and c.get("output") == 0
+                for c in costs
+            )
+            models.append({
+                "id": m.get("id") or mid,
+                "modelID": mid,
+                "providerID": pid,
+                "provider": providers.get(pid, pid),
+                "name": m.get("name") or mid,
+                "free": free,
+                "limit": m.get("limit") if isinstance(m.get("limit"), dict) else None,
+            })
+        models.sort(key=lambda x: (0 if x["providerID"] == "opencode" and x["free"] else 1, x["providerID"], (x["name"] or "").lower()))
+
+        active = None
+        default_resp = opencode_api_json("/api/model/default") or {}
+        raw_active = default_resp.get("data") if isinstance(default_resp, dict) else None
+        if isinstance(raw_active, dict):
+            pid = raw_active.get("providerID") or (raw_active.get("model") or {}).get("providerID") or ""
+            mid = raw_active.get("modelID") or raw_active.get("id") or raw_active.get("model") or ""
+            if isinstance(mid, dict):
+                mid = mid.get("modelID") or mid.get("id") or mid.get("model") or ""
+            if pid and mid:
+                found = next((x for x in models if x["modelID"] == mid and x["providerID"] == pid), None)
+                active = dict(found) if found else {
+                    "id": mid, "modelID": mid, "providerID": pid,
+                    "provider": providers.get(pid, pid),
+                    "name": raw_active.get("name") or mid,
+                    "free": False,
+                }
+        if not active:
+            cfg_resp = opencode_api_json("/api/config") or []
+            if isinstance(cfg_resp, list):
+                for doc in cfg_resp:
+                    if not isinstance(doc, dict):
+                        continue
+                    info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
+                    m = info.get("model") if isinstance(info.get("model"), (dict, str)) else doc.get("model")
+                    pid, mid = "", ""
+                    if isinstance(m, str) and "/" in m:
+                        pid, mid = m.split("/", 1)
+                    elif isinstance(m, dict):
+                        pid = m.get("providerID") or m.get("provider") or ""
+                        mid = m.get("modelID") or m.get("model") or m.get("id") or ""
+                    if pid and mid:
+                        found = next((x for x in models if x["modelID"] == mid and x["providerID"] == pid), None)
+                        active = dict(found) if found else {
+                            "id": mid, "modelID": mid, "providerID": pid,
+                            "provider": providers.get(pid, pid), "name": mid, "free": False,
+                        }
+                        break
+
+        stats_raw = opencode_api_json("/api/experimental/session/stats?tools=none") or {}
+        s = stats_raw.get("data") if isinstance(stats_raw, dict) else None
+        stats = None
+        if isinstance(s, dict):
+            tok = s.get("tokens") if isinstance(s.get("tokens"), dict) else {}
+            cache = tok.get("cache") if isinstance(tok.get("cache"), dict) else {}
+            rng = s.get("range") if isinstance(s.get("range"), dict) else {}
+            cost_raw = s.get("cost")
+            usd_rate = None
+            try:
+                usd_rate = get_usd_rub_rate()
+            except Exception:
+                usd_rate = None
+            cost_rate = round(usd_rate, 4) if usd_rate else None
+            def conv_cost(value):
+                if value is None:
+                    return None
+                try:
+                    return round(float(value) * usd_rate, 2) if usd_rate else float(value)
+                except Exception:
+                    return None
+            cost_rub = conv_cost(cost_raw)
+            # Daily / weekly spend from OpenCode stats for the current local day and last 7 days.
+            cost_day_raw = cost_week_raw = None
+            try:
+                now_dt = datetime.datetime.now()
+                day_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+                week_start = day_start - datetime.timedelta(days=6)
+                from_day = int(day_start.timestamp() * 1000)
+                from_week = int(week_start.timestamp() * 1000)
+                to_ms = int(now_dt.timestamp() * 1000)
+                for key, frm in (("day", from_day), ("week", from_week)):
+                    resp = opencode_api_json(
+                        f"/api/experimental/session/stats?tools=none&from={frm}&to={to_ms}"
+                    ) or {}
+                    d = resp.get("data") if isinstance(resp, dict) else None
+                    if isinstance(d, dict) and d.get("cost") is not None:
+                        if key == "day":
+                            cost_day_raw = d.get("cost")
+                        else:
+                            cost_week_raw = d.get("cost")
+            except Exception as exc:
+                print(f"stats day/week failed: {exc}", file=sys.stderr)
+            stats = {
+                "cost": cost_rub,
+                "cost_original": cost_raw,
+                "cost_rate": cost_rate,
+                "currency": "RUB" if cost_rate else "USD",
+                "cost_day": conv_cost(cost_day_raw),
+                "cost_week": conv_cost(cost_week_raw),
+                "cost_day_original": cost_day_raw,
+                "cost_week_original": cost_week_raw,
+                "sessions": s.get("sessions"),
+                "prompts": s.get("prompts"),
+                "steps": s.get("steps"),
+                "tokens": {
+                    "input": tok.get("input") or 0,
+                    "output": tok.get("output") or 0,
+                    "reasoning": tok.get("reasoning") or 0,
+                    "cache_read": cache.get("read") or 0,
+                },
+                "from": rng.get("from"),
+                "to": rng.get("to"),
+            }
+
+        balances = []
+        creds = opencode_api_json("/api/credential") or {}
+        cred_list = creds.get("data") if isinstance(creds, dict) else None
+        if isinstance(cred_list, list):
+            for c in cred_list:
+                if not isinstance(c, dict) or c.get("integrationID") != "deepseek":
+                    continue
+                val = c.get("value") if isinstance(c.get("value"), dict) else {}
+                key = val.get("key") if val.get("type") == "key" else None
+                if not key:
+                    continue
+                req = urllib.request.Request(
+                    "https://api.deepseek.com/user/balance",
+                    headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "AIWorkStationMobile/1.0"},
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        b = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    infos = b.get("balance_infos") or []
+                    info = next((x for x in infos if x.get("currency") == "CNY"), infos[0] if infos else None)
+                    if info:
+                        cur = info.get("currency") or "CNY"
+                        total_raw = info.get("total_balance")
+                        entry = {
+                            "provider": "deepseek",
+                            "label": c.get("label") or providers.get("deepseek") or "DeepSeek",
+                            "currency": cur,
+                            "total": total_raw,
+                            "available": bool(b.get("is_available")),
+                        }
+                        if cur == "CNY":
+                            rate = get_cny_rub_rate()
+                            try:
+                                if rate:
+                                    entry["total_original"] = total_raw
+                                    entry["rate"] = round(rate, 4)
+                                    entry["total"] = round(float(total_raw) * rate, 2)
+                                    entry["currency"] = "RUB"
+                            except Exception:
+                                pass
+                        balances.append(entry)
+                except Exception as exc:
+                    print(f"deepseek balance failed: {exc}", file=sys.stderr)
+                break
+
+        with _cache_lock:
+            if stats is not None:
+                _limits_cache["stats"] = stats
+            elif _limits_cache.get("stats") is not None:
+                stats = _limits_cache["stats"]
+            if balances:
+                _limits_cache["balances"] = balances
+            elif _limits_cache.get("balances"):
+                balances = _limits_cache["balances"]
+            if active is not None:
+                _limits_cache["activeModel"] = dict(active)
+            elif _limits_cache.get("activeModel") is not None:
+                active = dict(_limits_cache["activeModel"])
+            if models:
+                _limits_cache["models"] = list(models)
+            elif _limits_cache.get("models"):
+                models = list(_limits_cache["models"])
+        return self._send(200, json.dumps({
+            "ok": True,
+            "activeModel": active,
+            "models": models,
+            "stats": stats,
+            "balances": balances,
+        }, ensure_ascii=False))
+
     def _widget_weather(self, query):
         params = urllib.parse.parse_qs(query)
         city = (params.get("city") or [DEFAULT_CITY])[0].strip()[:80] or DEFAULT_CITY
@@ -224,13 +515,14 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
             "latitude": lat, "longitude": lon,
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min",
             "timezone": "auto", "forecast_days": 10,
         })
         try:
-            data = cached_fetch("weather-" + f"{lat:.3f},{lon:.3f}", url, 900)
+            data = cached_fetch("weather-v2-" + f"{lat:.3f},{lon:.3f}", url, 900)
             return self._send(200, json.dumps(
-                {"city": label, "daily": data.get("daily", {})}, ensure_ascii=False))
+                {"city": label, "current": data.get("current", {}), "daily": data.get("daily", {})}, ensure_ascii=False))
         except Exception as exc:
             return self._send(502, json.dumps({"error": str(exc)}))
 
@@ -262,6 +554,8 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         if path == "/ping":
             return self._send(200, b"ok", "text/plain; charset=utf-8")
+        if path == "/widget/limits":
+            return self._widget_limits()
         if path == "/widget/weather":
             return self._widget_weather(parsed.query)
         if path == "/widget/lunc":
@@ -270,6 +564,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._get_connection()
         if path == "/config/connection/test":
             return self._test_connection()
+        if path == "/open-browser":
+            try:
+                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, json.dumps({"ok": True}))
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
         if path.startswith("/api/"):
             return self._proxy_api("GET")
         return self._static(path)
@@ -288,8 +588,50 @@ class Handler(BaseHTTPRequestHandler):
             "model": (cfg.get("model") or ""),
             "serviceConfig": SERVICE_CONFIG,
             "opencodeBin": OPENCODE_BIN,
-            "port": PORT
+            "port": PORT,
+            "workspace": os.getcwd(),
+            "agent": "build"
         }))
+
+    def _pick_photo(self):
+        pick_dir = os.path.join(HOME, "Downloads")
+        try:
+            os.makedirs(pick_dir, exist_ok=True)
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output(
+                ["omalauncher", "pick", pick_dir],
+                text=True,
+                timeout=240,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except subprocess.CalledProcessError as exc:
+            return self._send(200, json.dumps({"ok": False, "error": "Выбор фото отменён"}))
+        except Exception as exc:
+            return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
+        files = []
+        for line in out.splitlines():
+            path = line.strip()
+            if not path or not os.path.isfile(path):
+                continue
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+                if len(data) > 20 * 1024 * 1024:
+                    continue
+                mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                files.append({
+                    "name": os.path.basename(path),
+                    "type": mime,
+                    "size": len(data),
+                    "dataUrl": "data:" + mime + ";base64," + base64.b64encode(data).decode("ascii"),
+                })
+            except Exception:
+                continue
+        if not files:
+            return self._send(200, json.dumps({"ok": False, "error": "Фото не выбрано"}))
+        return self._send(200, json.dumps({"ok": True, "files": files}))
 
     def _set_connection(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -318,10 +660,17 @@ class Handler(BaseHTTPRequestHandler):
             if not url:
                 return self._send(200, json.dumps({"ok": False, "error": "URL сервиса OpenCode не найден"}))
             try:
-                req = urllib.request.Request(url + "/global/health", headers={"Accept": "application/json", **({"Authorization": get_auth_header()} if get_auth_header() else {})})
+                req = urllib.request.Request(url + "/api/session?limit=1", headers={"Accept": "application/json", **({"Authorization": get_auth_header()} if get_auth_header() else {})})
                 with urllib.request.urlopen(req, timeout=8) as resp:
                     raw = resp.read().decode("utf-8", errors="replace")
-                return self._send(200, json.dumps({"ok": True, "url": url, "health": raw[:500]}))
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict) and parsed.get("error"):
+                        return self._send(200, json.dumps({"ok": False, "url": url, "error": str(parsed.get("error"))[:300]}, ensure_ascii=False))
+                    health_text = "OpenCode API отвечает"
+                except Exception as exc:
+                    return self._send(200, json.dumps({"ok": False, "url": url, "error": "некорректный ответ OpenCode: " + str(exc)}, ensure_ascii=False))
+                return self._send(200, json.dumps({"ok": True, "url": url, "health": health_text}, ensure_ascii=False))
             except Exception as e:
                 return self._send(200, json.dumps({"ok": False, "url": url, "error": str(e)}))
 
@@ -367,12 +716,32 @@ class Handler(BaseHTTPRequestHandler):
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
             f.write("\n")
-        # reload opencode config
-        try:
-            subprocess.run([OPENCODE_BIN, "reload"], timeout=10,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+        # switch the latest active root session to the new model through the API
+        model_ref = cfg["model"]
+        if "/" in model_ref:
+            sel_provider, sel_model = model_ref.split("/", 1)
+        else:
+            sel_provider, sel_model = provider, model
+        sessions = opencode_api_json("/api/session?limit=100") or {}
+        data = sessions.get("data") if isinstance(sessions, dict) else sessions
+        sid = None
+        if isinstance(data, list):
+            roots = [
+                s for s in data
+                if isinstance(s, dict)
+                and (s.get("location") or {}).get("directory") == HOME
+                and s.get("outcome") != "failed"
+                and (s.get("time") or {}).get("idle") is not None
+            ]
+            roots.sort(key=lambda s: (s.get("time") or {}).get("updated") or 0)
+            if roots:
+                sid = roots[-1].get("id")
+        if sid:
+            opencode_api_request(
+                "POST",
+                f"/api/session/{urllib.parse.quote(str(sid), safe='')}/model",
+                {"model": {"providerID": sel_provider, "id": sel_model}},
+            )
         return self._send(200, json.dumps({"ok": True, "model": cfg["model"]}))
 
     def do_POST(self):
@@ -381,6 +750,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._set_model()
         if path == "/config/connection":
             return self._set_connection()
+        if path == "/pick-photo":
+            return self._pick_photo()
+        if path == "/open-browser":
+            try:
+                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, json.dumps({"ok": True}))
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
         if path.startswith("/api/"):
             return self._proxy_api("POST")
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
@@ -405,7 +782,7 @@ def main():
     get_service_url()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
-    print(f"AI WorkStation server: http://127.0.0.1:{PORT} -> {get_service_url()}", flush=True)
+    print(f"AI WorkStation Mobile server: http://127.0.0.1:{PORT} -> {get_service_url()}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

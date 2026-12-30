@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI WorkStation</title>
+  <title>AI WorkStation Mobile</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -12,7 +12,7 @@
     <aside class="sidebar" id="sidebar" aria-label="Темы общения">
       <div class="side-header">
         <div class="side-title">
-          <span class="side-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span>
+          <span class="side-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</span>
         </div>
         <div class="side-actions">
           <button class="side-btn side-close" id="sideToggle" type="button" title="Скрыть панель тем">✕</button>
@@ -46,32 +46,26 @@
       </div>
       <div class="side-about">
         <div class="side-about-line"></div>
-        <div class="side-about-row">
-          <div class="side-about-text">
-            <div class="side-about-name"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
-            <div class="side-about-author">Author: Adam Noue</div>
-            <div class="side-about-version">Ver 0.0.1a</div>
-            <div class="side-about-support"><a href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" title="Поддержать проект">Поддержать проект</a></div>
-          </div>
-          <a class="side-about-qr" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" title="DonationAlerts QR">
-            <img src="/donationalerts-qr.png" alt="QR код DonationAlerts">
-          </a>
-        </div>
+        <div class="side-about-name"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
+        <div class="side-about-author">Author: Adam Noue</div>
+        <div class="side-about-version">Ver 0.0.1b</div>
+        <a class="side-donate" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener">❤ Поддержать проект</a>
       </div>
+      <button class="edge-tab edge-tab-left" id="leftEdgeTab" type="button" title="Показать/скрыть панель тем" aria-label="Показать/скрыть панель тем">
+        <span class="edge-topic-num" id="leftEdgeNum">1</span>
+      </button>
     </aside>
 
     <main class="main">
       <div class="limit-bar" id="limitBar" title="Обновить данные о лимите">
-        <div class="limit-left" id="limitOverall">
-          <span class="limit-box">Лимиты агентов</span>
-        </div>
+        <div class="limit-left" id="limitOverall" hidden></div>
         <div class="limit-right limit-badges" id="limitBadges"></div>
       </div>
 
       <div class="chat-scroll" id="chatScroll">
         <div class="chat-container" id="chatContainer">
           <section class="chat-zone chat-zone-assistant">
-            <div class="chat-zone-head"><span class="zone-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span> Ответы</div>
+            <div class="chat-zone-head"><span class="zone-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</span> Ответы</div>
             <div class="chat-zone-body" id="chatZoneAssistant"></div>
             <div class="choice-box" id="choiceBox" hidden></div>
           </section>
@@ -82,35 +76,42 @@
         </div>
       </div>
 
+      <div class="agent-progress" id="agentProgress" hidden></div>
+
       <div class="composer-wrap">
-        <div class="composer-row">
-          <div class="typing-indicator" id="typingIndicator" hidden aria-label="AI WorkStation печатает">
+        <div class="composer-topbar">
+          <div class="typing-indicator" id="typingIndicator" hidden aria-label="AI WorkStation Mobile печатает">
             <i class="c1"></i><i class="c2"></i><i class="c3"></i>
             <i class="c8"></i><i class="c9"></i><i class="c4"></i>
             <i class="c7"></i><i class="c6"></i><i class="c5"></i>
           </div>
-          <div class="emoji-anchor">
-            <button class="emoji-btn" id="emojiBtn" type="button" title="Выбрать смайлик" aria-label="Выбрать смайлик">
-              <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
-                <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-                <circle cx="12.5" cy="14.5" r="1.8" fill="#ffffff"/>
-                <circle cx="23.5" cy="14.5" r="1.8" fill="#ffffff"/>
-                <path d="M10.5 22.5c2.2 3.6 5 5.1 7.5 5.1s5.3-1.5 7.5-5.1" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
-              </svg>
-            </button>
-            <div class="emoji-popover" id="emojiPopover" hidden></div>
-          </div>
-          <div class="composer" id="composer">
-            <div class="attach-list" id="attachList" hidden></div>
-            <textarea id="input" rows="1" autocapitalize="sentences"></textarea>
-            <div class="composer-bar">
-              <button class="send-btn" id="sendBtn" title="Отправить">
-                <svg viewBox="0 0 24 24" width="24" height="24"><polygon points="21,12 3,3 3,21" fill="currentColor" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/></svg>
+          <div class="composer-topbar-center">
+            <div class="emoji-anchor">
+              <button class="emoji-btn" id="emojiBtn" type="button" title="Выбрать смайлик" aria-label="Выбрать смайлик">
+                <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                  <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                  <circle cx="12.5" cy="14.5" r="1.8" fill="#ffffff"/>
+                  <circle cx="23.5" cy="14.5" r="1.8" fill="#ffffff"/>
+                  <path d="M10.5 22.5c2.2 3.6 5 5.1 7.5 5.1s5.3-1.5 7.5-5.1" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
               </button>
+              <div class="emoji-popover" id="emojiPopover" hidden></div>
+            </div>
+            <button class="bottom-btn bottom-btn-white composer-settings-btn" id="sideSettingsBtn" type="button" title="Открыть общие настройки">⚙ Общие настройки</button>
+            <div class="attach-anchor">
+              <button class="attach-btn" id="attachBtn" type="button" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл" aria-expanded="false">
+                <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                  <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                  <path d="M18 9.5v17M9.5 18h17" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <div class="attach-menu" id="attachMenu" hidden>
+                <button class="attach-menu-item" id="attachPhotoBtn" type="button">🖼 Фото из галереи</button>
+                <button class="attach-menu-item" id="attachFileBtn" type="button">📎 Прикрепить файл</button>
+              </div>
             </div>
           </div>
-          <span class="stop-label" id="stopLabel" hidden>СТОП</span>
-          <button class="stop-btn" id="stopBtn" type="button" title="Остановить текущую работу AI WorkStation" hidden>
+          <button class="stop-btn" id="stopBtn" type="button" title="Остановить текущую работу AI WorkStation Mobile" hidden>
             <svg class="stop-ring" viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
               <rect class="sq s1" x="1" y="1" width="4" height="4"/><rect class="sq s2" x="7" y="1" width="4" height="4"/><rect class="sq s3" x="13" y="1" width="4" height="4"/><rect class="sq s4" x="19" y="1" width="4" height="4"/><rect class="sq s5" x="25" y="1" width="4" height="4"/><rect class="sq s6" x="31" y="1" width="4" height="4"/>
               <rect class="sq s7" x="31" y="7" width="4" height="4"/><rect class="sq s8" x="31" y="13" width="4" height="4"/><rect class="sq s9" x="31" y="19" width="4" height="4"/><rect class="sq s10" x="31" y="25" width="4" height="4"/>
@@ -119,83 +120,105 @@
               <rect x="12" y="12" width="12" height="12" rx="1" fill="currentColor"/>
             </svg>
           </button>
-          <button class="attach-btn" id="attachBtn" type="button" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл">
-            <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
-              <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-              <path d="M18 9.5v17M9.5 18h17" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-          </button>
+        </div>
+        <div class="composer-row">
+          <div class="composer" id="composer">
+            <div class="attach-list" id="attachList" hidden></div>
+            <textarea id="messageInput" class="composer-input" rows="1" inputmode="text" enterkeyhint="send" autocapitalize="sentences" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Напишите сообщение…"></textarea>
+            <div class="composer-bar">
+              <button class="send-btn" id="sendBtn" title="Отправить">
+                <svg viewBox="0 0 24 24" width="24" height="24"><polygon points="21,12 3,3 3,21" fill="currentColor" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </div>
           <input type="file" id="fileInput" multiple hidden>
+          <input type="file" id="photoInput" accept="image/*" multiple hidden>
         </div>
       </div>
 
-      <div class="bottom-panel" id="bottomPanel" aria-label="Панель быстрых действий">
-        <div class="bottom-info">
-          <span class="bottom-badge"><span class="brand-emblem brand-emblem-sm" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span>
-          <span class="bottom-topic" id="bottomTopic">Тема: —</span>
-        </div>
-        <div class="bottom-actions">
-          <button class="bottom-btn bottom-btn-white" id="sideSettingsBtn" type="button" title="Открыть общие настройки">⚙ Общие настройки</button>
-          <button class="bottom-btn" id="bottomTopics" type="button" title="Показать/скрыть панель тем">◧ Темы</button>
-          <button class="bottom-btn" id="bottomInspector" type="button" title="Показать/скрыть панель хода работы"><span class="btn-arrow">⚙</span> Ход работы</button>
-          <button class="bottom-btn" id="bottomTop" type="button" title="Показать/скрыть верхнюю панель лимитов"><span class="btn-arrow">⬆</span> Верхняя панель</button>
-          <button class="bottom-btn" id="bottomDash" type="button" title="Показать/скрыть нижнюю панель"><span class="btn-arrow">⬇</span> Нижняя панель</button>
-        </div>
+      <div class="widget-drawers" id="dashboardPanel" aria-label="Время, погода, календарь и график LUNC/USD">
+        <aside class="widget-panel widget-panel-time" data-widget-panel="time">
+          <button class="widget-tab" type="button" data-widget-tab="time" title="Время">
+            <span class="widget-tab-icon" aria-hidden="true">🕒</span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-time">
+              <div class="dash-head"><span>Время</span><span class="dash-tz" id="dashTz"></span></div>
+              <div class="dash-clock" id="dashClock">--:--:--</div>
+              <div class="dash-date" id="dashDate">—</div>
+            </section>
+          </div>
+        </aside>
+        <aside class="widget-panel widget-panel-weather" data-widget-panel="weather">
+          <button class="widget-tab" type="button" data-widget-tab="weather" title="Погода">
+            <span class="widget-tab-icon" aria-hidden="true">☁️</span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-weather">
+              <div class="dash-head">
+                <span>Погода</span>
+                <span class="dash-weather-tools">
+                  <input class="dash-city" id="dashCity" type="text" placeholder="Город" aria-label="Город для погоды">
+                  <button class="dash-refresh-btn" id="dashWeatherRefresh" type="button" title="Обновить погоду" aria-label="Обновить погоду">↻</button>
+                </span>
+              </div>
+              <div class="dash-weather-now" id="dashWeatherNow"></div>
+              <div class="dash-weather-grid" id="dashWeather"><div class="dash-muted">Загрузка…</div></div>
+            </section>
+          </div>
+        </aside>
+        <aside class="widget-panel widget-panel-calendar" data-widget-panel="calendar">
+          <button class="widget-tab" type="button" data-widget-tab="calendar" title="Календарь">
+            <span class="widget-tab-icon" aria-hidden="true">📅</span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-calendar">
+              <div class="dash-head">
+                <button class="dash-nav" id="calPrev" type="button" title="Предыдущий месяц">‹</button>
+                <button class="dash-month" id="calTitle" type="button" title="Нажмите, чтобы вернуться к текущему месяцу">—</button>
+                <button class="dash-nav" id="calNext" type="button" title="Следующий месяц">›</button>
+              </div>
+              <div class="cal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+              <div class="cal-days" id="calDays"></div>
+            </section>
+          </div>
+        </aside>
+        <aside class="widget-panel widget-panel-chart" data-widget-panel="chart">
+          <button class="widget-tab" type="button" data-widget-tab="chart" title="График">
+            <span class="widget-tab-icon" aria-hidden="true">📈</span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-chart">
+              <div class="dash-head">
+                <span class="dash-chart-controls">
+                  <span class="dash-pair-wrap" aria-label="Крипто-пара Binance">
+                    <input class="dash-pair" id="dashPairBase" type="text" value="LUNC" aria-label="Базовая монета" title="Монета, например BTC">
+                    <span class="dash-pair-sep">/</span>
+                    <input class="dash-pair dash-pair-quote" id="dashPairQuote" type="text" value="USDT" aria-label="Котируемая монета" title="Валюта, например USDT">
+                  </span>
+                  <select class="dash-select" id="dashInterval" aria-label="Интервал свечи">
+                    <option value="1m">1 мин</option>
+                    <option value="1h" selected>1 час</option>
+                    <option value="1d">1 день</option>
+                    <option value="1M">1 месяц</option>
+                  </select>
+                  <select class="dash-select" id="dashRefresh" aria-label="Обновление графика">
+                    <option value="10000">10 сек</option>
+                    <option value="30000">30 сек</option>
+                    <option value="60000">1 мин</option>
+                    <option value="120000" selected>2 мин</option>
+                    <option value="300000">5 мин</option>
+                    <option value="600000">10 мин</option>
+                  </select>
+                </span>
+                <span class="dash-price" id="luncPrice">—</span>
+              </div>
+              <canvas id="luncCanvas" aria-label="Свечной график крипто-пары"></canvas>
+            </section>
+          </div>
+        </aside>
       </div>
 
-      <div class="dashboard-panel" id="dashboardPanel" aria-label="Время, погода, календарь и график LUNC/USD">
-        <section class="dash-card dash-time">
-          <div class="dash-head"><span>Время</span><span class="dash-tz" id="dashTz"></span></div>
-          <div class="dash-clock" id="dashClock">--:--:--</div>
-          <div class="dash-date" id="dashDate">—</div>
-        </section>
-
-        <section class="dash-card dash-weather">
-          <div class="dash-head">
-            <span>Погода на 10 дней</span>
-            <input class="dash-city" id="dashCity" type="text" placeholder="Город" aria-label="Город для погоды">
-          </div>
-          <div class="dash-weather-grid" id="dashWeather"><div class="dash-muted">Загрузка…</div></div>
-        </section>
-
-        <section class="dash-card dash-calendar">
-          <div class="dash-head">
-            <button class="dash-nav" id="calPrev" type="button" title="Предыдущий месяц">‹</button>
-            <span id="calTitle">—</span>
-            <button class="dash-nav" id="calNext" type="button" title="Следующий месяц">›</button>
-          </div>
-          <div class="cal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
-          <div class="cal-days" id="calDays"></div>
-        </section>
-
-        <section class="dash-card dash-chart">
-          <div class="dash-head">
-            <span class="dash-chart-controls">
-              <span class="dash-pair-wrap" aria-label="Крипто-пара Binance">
-                <input class="dash-pair" id="dashPairBase" type="text" value="LUNC" aria-label="Базовая монета" title="Монета, например BTC">
-                <span class="dash-pair-sep">/</span>
-                <input class="dash-pair dash-pair-quote" id="dashPairQuote" type="text" value="USDT" aria-label="Котируемая монета" title="Валюта, например USDT">
-              </span>
-              <select class="dash-select" id="dashInterval" aria-label="Интервал свечи">
-                <option value="1m">1 мин</option>
-                <option value="1h" selected>1 час</option>
-                <option value="1d">1 день</option>
-                <option value="1M">1 месяц</option>
-              </select>
-              <select class="dash-select" id="dashRefresh" aria-label="Обновление графика">
-                <option value="10000">10 сек</option>
-                <option value="30000">30 сек</option>
-                <option value="60000">1 мин</option>
-                <option value="120000" selected>2 мин</option>
-                <option value="300000">5 мин</option>
-                <option value="600000">10 мин</option>
-              </select>
-            </span>
-            <span class="dash-price" id="luncPrice">—</span>
-          </div>
-          <canvas id="luncCanvas" aria-label="Свечной график крипто-пары"></canvas>
-        </section>
-      </div>
     </main>
 
     <aside class="inspector" id="inspector" aria-label="Ход работы агента">
@@ -230,11 +253,15 @@
           <div class="insp-empty">Здесь появятся размышления, вызовы инструментов и служебные события</div>
         </div>
       </div>
+      <button class="edge-tab edge-tab-right" id="rightEdgeTab" type="button" title="Показать/скрыть панель хода работы" aria-label="Показать/скрыть панель хода работы">
+        <span class="edge-work-status" id="rightEdgeStatus" aria-hidden="true"></span>
+      </button>
     </aside>
   </div>
 
   <button class="side-reopen" id="sideReopen" type="button" title="Показать темы общения">◧ Темы</button>
   <button class="insp-reopen" id="inspReopen" type="button" title="Показать панель хода работы">Ход работы ◧</button>
+
   <div class="modal-backdrop" id="modalBackdrop" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-title" id="modalTitle"></div>

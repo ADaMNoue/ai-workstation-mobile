@@ -6,19 +6,20 @@
     app: $('app'),
     sidebar: $('sidebar'), sideList: $('sideList'), sideSearch: $('sideSearch'),
     sideNew: $('sideNew'), sideNewBtn: $('sideNewBtn'),
-    sideToggle: $('sideToggle'), sideReopen: $('sideReopen'),
+    sideToggle: $('sideToggle'), sideReopen: $('sideReopen'), leftEdgeTab: $('leftEdgeTab'), leftEdgeNum: $('leftEdgeNum'),
     sideTodayDate: $('sideTodayDate'), sideTodayTasks: $('sideTodayTasks'),
     modalBackdrop: $('modalBackdrop'), modalTitle: $('modalTitle'),
     modalBody: $('modalBody'), modalOk: $('modalOk'), modalCancel: $('modalCancel'),
     limitBar: $('limitBar'), limitBadges: $('limitBadges'), limitOverall: $('limitOverall'),
     chatScroll: $('chatScroll'), chatContainer: $('chatContainer'),
     chatZoneAssistant: $('chatZoneAssistant'), chatZoneUser: $('chatZoneUser'),
-    input: $('input'), sendBtn: $('sendBtn'),
+    input: $('messageInput'), sendBtn: $('sendBtn'), agentProgress: $('agentProgress'),
     choiceBox: $('choiceBox'),
     stopBtn: $('stopBtn'),
     stopLabel: $('stopLabel'),
     emojiBtn: $('emojiBtn'), emojiPopover: $('emojiPopover'),
-    attachBtn: $('attachBtn'), fileInput: $('fileInput'), attachList: $('attachList'),
+    attachBtn: $('attachBtn'), fileInput: $('fileInput'), photoInput: $('photoInput'), attachList: $('attachList'),
+    attachMenu: $('attachMenu'), attachPhotoBtn: $('attachPhotoBtn'), attachFileBtn: $('attachFileBtn'),
     toast: $('toast'),
     typingIndicator: $('typingIndicator'),
     bottomTopic: $('bottomTopic'),
@@ -27,19 +28,22 @@
     limitBar: $('limitBar'), dashboardPanel: $('dashboardPanel'),
     dashClock: $('dashClock'), dashDate: $('dashDate'), dashTz: $('dashTz'),
     dashCity: $('dashCity'), dashWeather: $('dashWeather'),
+    dashWeatherNow: $('dashWeatherNow'), dashWeatherRefresh: $('dashWeatherRefresh'),
     dashPairBase: $('dashPairBase'), dashPairQuote: $('dashPairQuote'), dashInterval: $('dashInterval'), dashRefresh: $('dashRefresh'),
     calPrev: $('calPrev'), calNext: $('calNext'), calTitle: $('calTitle'), calDays: $('calDays'),
     luncPrice: $('luncPrice'), luncCanvas: $('luncCanvas'),
     inspDot: $('inspDot'), inspStatus: $('inspStatus'), inspClock: $('inspClock'),
     inspDetails: $('inspDetails'), inspFilters: $('inspFilters'),
     inspScroll: $('inspScroll'), inspBody: $('inspBody'),
-    inspClear: $('inspClear'), inspToggle: $('inspToggle'), inspReopen: $('inspReopen')
+    inspClear: $('inspClear'), inspToggle: $('inspToggle'), inspReopen: $('inspReopen'), rightEdgeTab: $('rightEdgeTab'), rightEdgeStatus: $('rightEdgeStatus')
   };
 
   const state = {
     limit: null,
     activeId: null,
     generalId: null,
+    agent: 'build',
+    agents: [],
     newTopicPending: false,
     topics: [],
     topicsLoading: false,
@@ -77,6 +81,7 @@
     perms: new Map(),         // requestID -> pending permission request
     freeModels: [],
     activeModel: null,
+    limits: null,
     lastError: null,
     streamNodes: new Map(),   // assistantMessageID -> {root, md, text}
     pendingNode: null,
@@ -94,6 +99,19 @@
       }
     }
   };
+
+  function loadAgentPrefs() {
+    try { state.agent = localStorage.getItem('oc-chat-agent') || 'build'; } catch (_) { state.agent = 'build'; }
+  }
+  async function loadAgents() {
+    try {
+      const res = await api('/agent');
+      const list = Array.isArray(res?.data) ? res.data : [];
+      const prim = list.filter(a => a && a.mode === 'primary' && !a.hidden).map(a => ({ id: a.id, name: a.name || a.id, description: a.description || '' }));
+      if (prim.length) state.agents = prim;
+      if (!state.agents.some(a => a.id === state.agent)) state.agent = state.agents[0]?.id || 'build';
+    } catch (_) {}
+  }
 
   /* ---------------- API ---------------- */
   async function api(path, options = {}) {
@@ -164,6 +182,15 @@
     return parts.join(' · ');
   }
 
+  function formatDuration(ms) {
+    const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
   function clockTime() {
     return new Date().toLocaleTimeString('ru-RU', { hour12: false });
   }
@@ -182,7 +209,26 @@
     return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + hm;
   }
 
-  function topicRowHtml(t, pinned = false) {
+  function orderedTopics() {
+    const pinned = state.topics.find((t) => t.id === state.generalId);
+    const rest = state.topics.filter((t) => t.id !== state.generalId);
+    return pinned ? [pinned, ...rest] : rest;
+  }
+
+  function topicNumberMap() {
+    const map = new Map();
+    orderedTopics().forEach((t, i) => map.set(t.id, i + 1));
+    return map;
+  }
+
+  function updateLeftEdgeNum() {
+    if (!els.leftEdgeNum) return;
+    const num = topicNumberMap().get(state.activeId);
+    els.leftEdgeNum.textContent = num ? String(num) : '–';
+    els.leftEdgeTab?.setAttribute('title', num ? `Показать/скрыть панель тем · тема №${num}` : 'Показать/скрыть панель тем');
+  }
+
+  function topicRowHtml(t, pinned = false, num = 0) {
     const title = short(t.title || 'Без названия', 80);
     let time = topicTime(t.time?.updated || t.time?.created);
     if (pinned) {
@@ -194,15 +240,16 @@
     const id = escapeHtml(t.id);
     const actions = pinned ? '' :
       `<div class="topic-actions">` +
-      `<button class="topic-act" type="button" data-act="rename" data-topic-id="${id}" title="Переименовать тему">✎</button>` +
-      `<button class="topic-act danger" type="button" data-act="delete" data-topic-id="${id}" title="Удалить тему">✕</button>` +
+      `<button class="topic-act" type="button" data-act="rename" data-topic-id="${id}" title="Переименовать тему" aria-label="Переименовать тему">✎</button>` +
+      `<button class="topic-act danger" type="button" data-act="delete" data-topic-id="${id}" title="Удалить тему" aria-label="Удалить тему">✕</button>` +
       `</div>`;
     const body = pinned
       ? `<span class="topic-body topic-body-inline"><span class="topic-title">${escapeHtml(title)}</span><span class="topic-meta">${escapeHtml(time)}</span></span>`
       : `<span class="topic-body"><span class="topic-title">${escapeHtml(title)}</span><span class="topic-meta">${escapeHtml(time)}</span></span>`;
     return `<div class="side-item${active ? ' active' : ''}${pinned ? ' pinned' : ''}">` +
       `<button class="side-topic" type="button" data-topic-id="${id}" title="${escapeHtml(title)}">` +
-      `${pinned ? '<span class="topic-pin" title="Закреплённая тема">📌</span>' : '<span class="topic-marker"></span>'}` +
+      `${pinned ? '<span class="topic-pin" title="Закреплённая тема">📌</span>' : ''}` +
+      `<span class="topic-num" title="Тема №${num}">${num}</span>` +
       body + `</button>` +
       actions + `</div>`;
   }
@@ -210,23 +257,35 @@
   function renderTopics() {
     const q = ((els.sideSearch && els.sideSearch.value) || '').trim().toLowerCase();
     const matches = (t) => !q || String(t.title || '').toLowerCase().includes(q);
+    const numbers = topicNumberMap();
     const pinned = state.topics.find((t) => t.id === state.generalId);
     const rest = state.topics.filter((t) => t.id !== state.generalId && matches(t));
     const parts = [];
-    if (pinned && matches(pinned)) parts.push(topicRowHtml(pinned, true));
-    parts.push(...rest.map((t) => topicRowHtml(t)));
+    if (pinned && matches(pinned)) parts.push(topicRowHtml(pinned, true, numbers.get(pinned.id) || 1));
+    parts.push(...rest.map((t) => topicRowHtml(t, false, numbers.get(t.id) || 0)));
+    updateLeftEdgeNum();
     if (!parts.length) {
-      els.sideList.innerHTML = `<div class="side-empty">${state.topics.length
+      const emptyHtml = `<div class="side-empty">${state.topics.length
         ? 'Темы не найдены' : 'Пока нет тем — создайте новую'}</div>`;
+      if (els.sideList._lastHtml !== emptyHtml) {
+        els.sideList.innerHTML = emptyHtml;
+        els.sideList._lastHtml = emptyHtml;
+      }
+      updateBottomPanel();
       return;
     }
-    els.sideList.innerHTML = parts.join('');
+    const html = parts.join('');
+    if (els.sideList._lastHtml !== html) {
+      els.sideList.innerHTML = html;
+      els.sideList._lastHtml = html;
+    }
     updateBottomPanel();
   }
 
   function updateBottomPanel() {
     const active = state.topics.find((t) => t.id === state.activeId);
-    els.bottomTopic.textContent = active ? 'Тема: ' + (active.title || 'Без названия') : 'Тема: новая';
+    if (els.bottomTopic) els.bottomTopic.textContent = active ? 'Тема: ' + (active.title || 'Без названия') : 'Тема: новая';
+    updateLeftEdgeNum();
   }
 
   async function ensureGeneralTopic() {
@@ -255,9 +314,11 @@
     return state.generalId;
   }
 
-  function openDialog({ title, body, okText = 'Сохранить', danger = false, onOk }) {
+  function openDialog({ title, body, okText = 'Сохранить', danger = false, onOk, dialogClass = '' }) {
     closeDialog();
     state.modal = { onOk };
+    const modalEl = els.modalBackdrop.querySelector('.modal');
+    if (modalEl) modalEl.className = 'modal' + (dialogClass ? ' ' + dialogClass : '');
     els.modalTitle.textContent = title;
     els.modalBody.innerHTML = body;
     els.modalOk.textContent = okText;
@@ -312,6 +373,7 @@
       body: `<p class="modal-text">«${escapeHtml(short(topic.title || 'Без названия', 100))}» и все сообщения в ней будут удалены без возможности восстановления.</p>`,
       okText: 'Удалить',
       danger: true,
+      dialogClass: 'modal-topic-delete',
       onOk: async () => {
         await api('/session/' + encodeURIComponent(id), { method: 'DELETE' });
         state.topics = state.topics.filter((t) => t.id !== id);
@@ -367,7 +429,8 @@
     resetSessionViewState();
     try { localStorage.setItem('oc-chat-active-topic', id); } catch (_) {}
     renderTopics();
-    loadMessages(id);
+    state._lastMsgSig = '';
+    loadMessages(id, true);
     syncSessionState(id);
   }
 
@@ -384,11 +447,86 @@
     els.input.focus();
   }
 
-  function sideSetHidden(hidden) {
+  function updateComposerLift() {
+    const openPanel = document.querySelector('.widget-panel.open');
+    const hidden = !els.dashboardPanel || els.dashboardPanel.classList.contains('widgets-off');
+    if (!openPanel || hidden) {
+      document.documentElement.style.setProperty('--composer-extra', '0px');
+      return;
+    }
+    const tab = openPanel.querySelector('.widget-tab');
+    const tabH = tab ? tab.offsetHeight : 0;
+    const panelH = openPanel.offsetHeight;
+    const lift = parseFloat(getComputedStyle(openPanel).getPropertyValue('--widget-lift')) || 0;
+    const kb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-offset')) || 0;
+    const base = 84;
+    const gap = 8;
+    const extra = Math.max(0, Math.ceil(lift + kb + panelH + tabH + gap - base));
+    document.documentElement.style.setProperty('--composer-extra', extra + 'px');
+    requestAnimationFrame(positionEdgeTabs);
+  }
+
+  let lastWindowHeight = window.innerHeight;
+  function updateKeyboardOffset() {
+    const vv = window.visualViewport;
+    const ae = document.activeElement;
+    const editing = !!ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable);
+    let kb = 0;
+    if (editing && vv) {
+      kb = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
+      if (kb < 60) kb = 0;
+    }
+    if (!editing) lastWindowHeight = window.innerHeight;
+    const shrunk = editing && window.innerHeight < lastWindowHeight - 120;
+    document.documentElement.style.setProperty('--kb-offset', Math.round(kb) + 'px');
+    document.documentElement.classList.toggle('kb-open', kb > 0 || shrunk);
+    updateComposerLift();
+  }
+
+  function positionEdgeTabs() {
+    const composer = document.querySelector('.composer-row') || document.querySelector('.composer-wrap');
+    const insp = document.querySelector('.inspector');
+    if (!composer) return;
+    const cr = composer.getBoundingClientRect();
+    const centerY = cr.top + cr.height / 2;
+    const pairs = [[els.leftEdgeTab, els.sidebar], [els.rightEdgeTab, insp]];
+    for (const [tab, panel] of pairs) {
+      if (!tab || !panel) continue;
+      const pr = panel.getBoundingClientRect();
+      const h = tab.offsetHeight || 64;
+      const pad = 8;
+      let top = centerY - pr.top - h / 2;
+      if (Number.isFinite(pr.height) && pr.height > 0) {
+        const maxTop = Math.max(pad, pr.height - h - pad);
+        top = Math.max(pad, Math.min(maxTop, top));
+      }
+      tab.style.top = Math.round(top) + 'px';
+    }
+  }
+
+  function closeWidgetPanels() {
+    document.querySelectorAll('.widget-panel.open').forEach((p) => p.classList.remove('open'));
+    updateComposerLift();
+  }
+
+  function hideRuKeyboardForPanel() {
+    if (els.ruKeyboard && !els.ruKeyboard.hidden) {
+      ruAutoDismissed = true;
+      toggleRuKeyboard(false);
+    }
+  }
+
+  function sideSetHidden(hidden, opts = {}) {
+    if (!hidden) {
+      if (opts.exclusive !== false && !els.app.classList.contains('inspector-hidden')) insSetHidden(true);
+      closeWidgetPanels();
+      hideRuKeyboardForPanel();
+    }
     els.app.classList.toggle('sidebar-hidden', hidden);
-    els.bottomTopics.classList.toggle('on', !hidden);
-    els.bottomTopics.classList.toggle('off', hidden);
+    els.bottomTopics?.classList.toggle('on', !hidden);
+    els.bottomTopics?.classList.toggle('off', hidden);
     try { localStorage.setItem('oc-chat-sidebar-hidden', hidden ? '1' : '0'); } catch (_) {}
+    requestAnimationFrame(positionEdgeTabs);
   }
 
   /* ---------------- Right inspector ---------------- */
@@ -399,6 +537,10 @@
     if (kind === 'running' && !m.startedAt) m.startedAt = Date.now();
     if (kind !== 'running') m.finishedAt = Date.now();
     insRenderMeta();
+    if (els.agentProgress) {
+      els.agentProgress.hidden = kind !== 'running';
+      if (kind === 'running') els.agentProgress.textContent = 'Агент работает: ' + text + '…';
+    }
   }
 
   function insSetMeta(patch) {
@@ -411,6 +553,13 @@
     els.inspStatus.textContent = m.statusText;
     els.inspStatus.className = 'insp-status' + (m.statusKind === 'running' ? ' running' : m.statusKind === 'error' ? ' error' : '');
     els.inspDot.className = 'insp-dot' + (m.statusKind === 'running' ? ' running' : m.statusKind === 'error' ? ' error' : '');
+    if (els.rightEdgeStatus) {
+      els.rightEdgeStatus.className = 'edge-work-status' + (m.statusKind === 'running' ? ' running' : m.statusKind === 'error' ? ' error' : '');
+    }
+    if (els.rightEdgeTab) {
+      const label = m.statusKind === 'running' ? 'выполняется' : m.statusKind === 'error' ? 'ошибка' : 'ожидание';
+      els.rightEdgeTab.title = `Показать/скрыть панель хода работы · ${label}`;
+    }
 
     if (m.startedAt) {
       const end = m.statusKind === 'running' ? Date.now() : (m.finishedAt || Date.now());
@@ -502,6 +651,10 @@
       }
     }
     insScrollBottom(nearBottom);
+    if (state.busy && els.agentProgress && o.title) {
+      els.agentProgress.hidden = false;
+      els.agentProgress.textContent = 'Агент: ' + o.title + (o.preview ? ' — ' + short(o.preview, 90) : '');
+    }
     return entry;
   }
 
@@ -529,26 +682,36 @@
     try { localStorage.setItem('oc-chat-insp-filter', filter); } catch (_) {}
   }
 
-  function insSetHidden(hidden) {
+  function insSetHidden(hidden, opts = {}) {
+    if (!hidden) {
+      if (opts.exclusive !== false && !els.app.classList.contains('sidebar-hidden')) sideSetHidden(true);
+      closeWidgetPanels();
+      hideRuKeyboardForPanel();
+    }
     els.app.classList.toggle('inspector-hidden', hidden);
-    els.bottomInspector.classList.toggle('on', !hidden);
-    els.bottomInspector.classList.toggle('off', hidden);
+    els.bottomInspector?.classList.toggle('on', !hidden);
+    els.bottomInspector?.classList.toggle('off', hidden);
     try { localStorage.setItem('oc-chat-insp-hidden', hidden ? '1' : '0'); } catch (_) {}
+    requestAnimationFrame(positionEdgeTabs);
   }
 
   function dashSetHidden(hidden) {
-    els.dashboardPanel.classList.toggle('hidden', hidden);
-    els.bottomDash.classList.toggle('on', !hidden);
-    els.bottomDash.classList.toggle('off', hidden);
-    try { localStorage.setItem('oc-chat-dash-hidden', hidden ? '1' : '0'); } catch (_) {}
+    if (els.dashboardPanel) els.dashboardPanel.classList.toggle('widgets-off', hidden);
+    if (hidden) closeWidgetPanels();
+    els.bottomDash?.classList.toggle('on', !hidden);
+    els.bottomDash?.classList.toggle('off', hidden);
+    try { localStorage.setItem('oc-chat-widgets-hidden', hidden ? '1' : '0'); } catch (_) {}
     if (!hidden) setTimeout(drawLuncChart, 0);
+    requestAnimationFrame(positionEdgeTabs);
+    setTimeout(positionEdgeTabs, 260);
   }
 
   function topSetHidden(hidden) {
     els.limitBar.classList.toggle('hidden', hidden);
-    els.bottomTop.classList.toggle('on', !hidden);
-    els.bottomTop.classList.toggle('off', hidden);
+    els.bottomTop?.classList.toggle('on', !hidden);
+    els.bottomTop?.classList.toggle('off', hidden);
     try { localStorage.setItem('oc-chat-top-hidden', hidden ? '1' : '0'); } catch (_) {}
+    requestAnimationFrame(positionEdgeTabs);
   }
 
   function insService(o) {
@@ -731,21 +894,10 @@
   }
 
   function welcomeHtml() {
-    const suggestions = [
-      ['✨', 'Что ты умеешь?', 'Расскажи коротко, что ты умеешь делать на этом компьютере'],
-      ['📁', 'Разобраться в проекте', 'Посмотри, какие файлы и проекты есть в домашней папке'],
-      ['💻', 'Помочь с кодом', 'Напиши полезный скрипт на Python с пояснениями'],
-      ['🔧', 'Проверить систему', 'Какие команды помогут проверить состояние Linux Mint?']
-    ];
     return `<div class="welcome">
-      <div class="welcome-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
-      <h1>Привет, я <span>AI WorkStation</span></h1>
-      <p>ИИ-агент на этом компьютере: помогу с кодом, файлами и задачами</p>
-      <div class="suggestions">${suggestions.map(([emoji, title, prompt]) =>
-        `<button class="suggestion" type="button" data-prompt="${escapeHtml(prompt)}">
-          <div class="s-title"><span class="s-emoji">${emoji}</span>${escapeHtml(title)}</div>
-          <div class="s-desc">${escapeHtml(short(prompt, 70))}</div>
-        </button>`).join('')}</div>
+      <div class="welcome-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
+      <h1>Привет, я <span>твой ИИ-агент</span></h1>
+      <p>Работаю через OpenCode · агент ${escapeHtml(state.agent || 'build')}${state.activeModel ? ' · ' + escapeHtml(state.activeModel.modelID || '') : ''}</p>
     </div>`;
   }
 
@@ -765,7 +917,7 @@
     const root = document.createElement('div');
     root.className = 'msg assistant';
     root.dataset.mid = mid || '';
-    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation Mobile"></div>
       <div class="msg-body"><div class="md"></div></div>`;
     els.chatZoneAssistant.appendChild(root);
     const node = {
@@ -856,7 +1008,7 @@
         if (!text.trim()) continue;
         const root = document.createElement('div');
         root.className = 'msg assistant';
-        root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+        root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation Mobile"></div>
           <div class="msg-body"><div class="md">${renderMarkdown(text)}</div></div>`;
         els.chatZoneAssistant.appendChild(root);
         rendered++;
@@ -869,13 +1021,24 @@
     scrollBottom(true);
   }
 
-  async function loadMessages(sessionId) {
+  async function loadMessages(sessionId, force = false) {
     try {
       // Забираем последние сообщения (desc), затем разворачиваем в хронологический порядок:
       // при order=asc&limit=100 после 100-го сообщения новые ответы перестают попадать в выборку.
       const res = await api(`/session/${encodeURIComponent(sessionId)}/message?limit=100&order=desc`);
       const items = (res.data || []).slice().reverse();
-      if (state.activeId === sessionId) renderMessages(items);
+      if (state.activeId !== sessionId) return;
+      // While the assistant is streaming text, deltas are already appended to the DOM;
+      // a full poll re-render here would make the chat blink every few seconds.
+      if (!force && state.busy && state.streamNodes.size > 0) return;
+      const sig = sessionId + '|' + items.map((m) => {
+        const c = Array.isArray(m.content) ? m.content : [];
+        const text = m.type === 'user' ? (m.text || '') : c.filter((x) => x.type === 'text').map((x) => x.text || '').join('\n');
+        return (m.id || '') + ':' + (m.type || '') + ':' + text.length + ':' + text.slice(-40);
+      }).join('|');
+      if (!force && state._lastMsgSig === sig) return;
+      state._lastMsgSig = sig;
+      renderMessages(items);
     } catch (err) {
       toast('Не удалось загрузить сообщения: ' + err.message);
     }
@@ -957,11 +1120,12 @@
         scheduleTopicsRefresh();
         insService({ title: 'Сессия создана', preview: title, tag: 'новая' });
       }
+      const promptBody = files.length
+        ? { text, files: files.map((f) => ({ uri: f.dataUrl, name: f.name })), agent: state.agent || 'build' }
+        : { text, agent: state.agent || 'build' };
       await api(`/session/${encodeURIComponent(state.activeId)}/prompt`, {
         method: 'POST',
-        body: files.length
-          ? { text, files: files.map((f) => ({ uri: f.dataUrl, name: f.name })) }
-          : { text }
+        body: promptBody
       });
     } catch (err) {
       clearPending();
@@ -1034,7 +1198,7 @@
     const root = document.createElement('div');
     root.className = 'msg assistant';
     root.dataset.errorCard = '1';
-    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation Mobile"></div>
       <div class="msg-body"><div class="chat-error-card">
         <div class="chat-error-title">${escapeHtml(errInfo.title)}</div>
         <div class="chat-error-text">${escapeHtml(errInfo.text)}</div>
@@ -1124,9 +1288,9 @@
     const root = document.createElement('div');
     root.className = 'msg assistant form-card-row';
     root.id = 'form-card-' + form.id;
-    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation Mobile"></div>
       <div class="msg-body"><div class="form-card" data-form-id="${escapeHtml(form.id)}" data-session-id="${escapeHtml(form.sessionID)}">
-        <div class="form-card-title">❓ ${escapeHtml(form.title && form.title !== 'Questions' ? form.title : 'AI WorkStation задаёт вопрос — выберите ответ')}</div>
+        <div class="form-card-title">❓ ${escapeHtml(form.title && form.title !== 'Questions' ? form.title : 'AI WorkStation Mobile задаёт вопрос — выберите ответ')}</div>
         ${html}
         <div class="q-actions">
           <button class="q-btn primary" type="button" title="Отправить ответ" data-form-submit="${escapeHtml(form.id)}" data-session-id="${escapeHtml(form.sessionID)}">Отправить ответ</button>
@@ -1153,7 +1317,7 @@
     const root = document.createElement('div');
     root.className = 'msg assistant perm-card-row';
     root.id = 'perm-card-' + p.id;
-    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation Mobile"></div>
       <div class="msg-body"><div class="form-card" data-perm-id-card="${escapeHtml(p.id)}">
         <div class="perm-card-title">🔐 Еве нужно разрешение: ${escapeHtml(p.action || 'действие')}</div>
         <div class="q-desc" style="white-space:pre-wrap">${escapeHtml(short(resText, 600))}</div>
@@ -1560,7 +1724,10 @@
           type === 'session.usage.recorded' || type === 'session.usage.updated') {
         loadLimits();
       }
-      if (type.startsWith('session.') || type.startsWith('permission.')) {
+      if ((type.startsWith('session.') || type.startsWith('permission.')) &&
+          type !== 'session.text.delta' &&
+          type !== 'session.usage.recorded' &&
+          type !== 'session.usage.updated') {
         scheduleTopicsRefresh();
       }
       insHandleEvent(type, d);
@@ -1607,88 +1774,136 @@
 
   function clamp(n) { return Math.max(0, Math.min(100, n)); }
 
+  function formatCompactNum(n) {
+    const x = Number(n) || 0;
+    if (Math.abs(x) >= 1e9) return (x / 1e9).toFixed(1) + 'B';
+    if (Math.abs(x) >= 1e6) return (x / 1e6).toFixed(1) + 'M';
+    if (Math.abs(x) >= 1e3) return (x / 1e3).toFixed(1) + 'K';
+    return String(Math.round(x));
+  }
+
   function renderLimit() {
-    const lim = state.limit;
-    const free = state.freeModels || [];
-    const remain = lim ? Math.max(0, Math.min(100, Math.round(100 - (lim.percent || 0)))) : null;
-    const pct = remain == null ? '—' : remain + '%';
-    const overallPct = remain == null ? '—' : remain + '%';
-    const activeId = state.activeModel?.modelID || '';
-    els.limitOverall.innerHTML =
-      `<span class="limit-box">Лимиты агентов</span>` +
-      `<span class="model-badge overall-badge" title="Общий лимит по всем моделям">` +
-      `<span class="model-badge-letter">∑</span>` +
-      `<span class="limit-remain-label">Общий</span>` +
-      `<span class="model-badge-pct">${overallPct}</span></span>`;
-    els.limitBadges.innerHTML = free.map((m) => {
-      const letter = (m.name || m.id || '?').trim().charAt(0).toUpperCase();
-      const warnCls = remain == null ? '' : (remain <= 5 ? ' danger' : remain <= 20 ? ' warn' : '');
-      const active = activeId && m.id === activeId;
-      return `<button type="button" class="model-badge model-badge-btn${warnCls}${active ? ' active' : ''}" data-model-id="${escapeHtml(m.id)}" data-provider-id="${escapeHtml(m.providerID)}" title="${escapeHtml(m.name || m.id || '')}${active ? ' (активная)' : ' — нажмите, чтобы сделать активной'}">` +
-        `<span class="model-badge-letter">${escapeHtml(letter)}</span>` +
-        `<span class="model-badge-pct">${pct}</span></button>`;
-    }).join('');
-    els.limitBar.classList.toggle('warn', remain != null && remain <= 20 && remain > 5);
-    els.limitBar.classList.toggle('danger', remain != null && remain <= 5);
-    els.limitBar.title = lim
-      ? `Общий лимит по всем моделям: осталось ${remain}% · нажмите для обновления`
-      : 'Общий лимит по моделям: данных о проценте нет · нажмите для обновления';
-  }
+    const data = state.limits;
+    const active = data && data.activeModel;
+    const models = (data && Array.isArray(data.models)) ? data.models : [];
+    const balances = (data && Array.isArray(data.balances)) ? data.balances : [];
+    const stats = data && data.stats;
+    const providerID = active ? (active.providerID || '') : '';
+    const providerName = active ? (active.provider || providerID) : '';
+    const modelName = active ? (active.name || active.modelID || '') : '';
+    const letter = (providerName || providerID || modelName || '?').trim().charAt(0).toUpperCase();
 
-  function formatDuration(ms) {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const days = Math.floor(total / 86400);
-    const hh = Math.floor((total % 86400) / 3600);
-    const mm = Math.floor((total % 3600) / 60);
-    const ss = total % 60;
-    const pad = (n) => String(n).padStart(2, '0');
-    return (days ? days + 'д ' : '') + pad(hh) + ':' + pad(mm) + ':' + pad(ss);
-  }
-
-  let lastResetPing = 0;
-  function drawLimitTimer() {
-    const lim = state.limit;
-    if (!lim || !Number.isFinite(lim.resetsAt)) return;
-    const left = lim.resetsAt - Date.now();
-    if (left <= 0 && Date.now() - lastResetPing > 10000) {
-      lastResetPing = Date.now();
-      loadLimits();
+    let primaryHtml = '';
+    if (active && active.free) {
+      const lim = active.limit || {};
+      const ctx = Number(lim.context);
+      const out = Number(lim.output);
+      const hasCtx = Number.isFinite(ctx) && ctx > 0;
+      const hasOut = Number.isFinite(out) && out > 0;
+      const value = hasCtx ? formatCompactNum(ctx) : '—';
+      const detail = [
+        hasCtx ? 'контекст ' + formatCompactNum(ctx) + ' ток.' : '',
+        hasOut ? 'ответ ' + formatCompactNum(out) + ' ток.' : ''
+      ].filter(Boolean).join(' · ');
+      const title = `Лимит бесплатной модели${detail ? ': ' + detail : ''}`;
+      primaryHtml = `<span class="model-badge limit-limit-badge" title="${escapeHtml(title)}">` +
+        `<span class="limit-badge-label">Лимит</span><b>${escapeHtml(value)}</b></span>`;
+    } else {
+      primaryHtml = balances.map((b) => {
+        const sym = b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency === 'RUB' ? '₽' : ''));
+        const total = Number(b.total);
+        const value = Number.isFinite(total) ? total.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : (b.total ?? '—');
+        const cls = b.available === false ? ' danger' : '';
+        const orig = (b.currency === 'RUB' && b.total_original != null)
+          ? ` (¥${Number(b.total_original).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${b.rate ? ' · курс ' + Number(b.rate).toFixed(4) : ''})`
+          : '';
+        const money = sym ? `${value} ${sym}` : `${value}`;
+        const title = `Баланс ${b.label || b.provider || ''}: ${money}${orig}${b.available === false ? ' · недоступен' : ''}`;
+        return `<span class="model-badge limit-balance-badge${cls}" title="${escapeHtml(title)}">` +
+          `<span class="limit-badge-label">Баланс</span><b>${escapeHtml(money)}</b></span>`;
+      }).join('');
     }
+
+    let statsHtml = '';
+    if (stats && Number.isFinite(Number(stats.cost))) {
+      const tok = stats.tokens || {};
+      const totalTok = (Number(tok.input) || 0) + (Number(tok.output) || 0) +
+        (Number(tok.reasoning) || 0) + (Number(tok.cache_read) || 0);
+      const cost = Number(stats.cost);
+      const isRub = stats.currency === 'RUB';
+      const curSym = isRub ? '₽' : '$';
+      const fmtMoney = (v) => `${Number(v).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${curSym}`;
+      const costStr = fmtMoney(cost);
+      const fmtK = (v) => (Number(v) / 1000).toFixed(1) + 'к';
+      const dayK = fmtK(stats.cost_day ?? 0);
+      const weekK = fmtK(stats.cost_week ?? 0);
+      const dayStr = stats.cost_day != null ? fmtMoney(stats.cost_day) : '—';
+      const weekStr = stats.cost_week != null ? fmtMoney(stats.cost_week) : '—';
+      const orig = isRub && stats.cost_original != null
+        ? ` ($${Number(stats.cost_original).toFixed(4)}${stats.cost_rate ? ' · курс ' + Number(stats.cost_rate).toFixed(4) : ''})`
+        : '';
+      const title = `Расход за период: ${costStr}${orig} · токенов: ${formatCompactNum(totalTok)}` +
+        ` · день: ${dayStr} · неделя: ${weekStr}` +
+        ` · сессий: ${stats.sessions ?? '—'} · шагов: ${stats.steps ?? '—'}`;
+      statsHtml = `<span class="model-badge limit-stats-badge" title="${escapeHtml(title)}">` +
+        `<span class="limit-badge-label">Расход:</span>` +
+        `<span class="limit-stats-sub limit-stats-period">День <b>${escapeHtml(dayK)}</b> <span class="limit-stats-slash">/</span> Неделя <b>${escapeHtml(weekK)}</b></span>` +
+        `</span>`;
+    }
+
+    const optionsHtml = models.map((m) => {
+      const selected = active && m.modelID === active.modelID && m.providerID === active.providerID;
+      const label = (m.provider || m.providerID) + ' · ' + (m.name || m.modelID) + (m.free ? ' · free' : '');
+      return `<option value="${escapeHtml(m.providerID + '/' + m.modelID)}" data-provider="${escapeHtml(m.providerID)}" data-model="${escapeHtml(m.modelID)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
+    const modelLetter = (modelName || providerName || providerID || '?').trim().charAt(0).toUpperCase();
+    const letterHtml = active
+      ? `<span class="limit-model-letter" title="Активная модель">${escapeHtml(modelLetter)}</span>`
+      : '';
+    const selectHtml = models.length
+      ? letterHtml + `<select class="limit-model-select" title="Сменить модель" aria-label="Сменить модель">${optionsHtml}</select>`
+      : '';
+
+    els.limitOverall.innerHTML = primaryHtml + statsHtml;
+    els.limitOverall.hidden = !(primaryHtml || statsHtml);
+    els.limitBadges.innerHTML = selectHtml;
+    els.limitBar.classList.toggle('danger', balances.some((b) => b.available === false));
+    els.limitBar.title = data ? 'Актуальные данные OpenCode · нажмите для обновления' : 'Обновить данные OpenCode';
+  }
+
+  function drawLimitTimer() {
+    /* usage limits are refreshed by loadLimits polling */
   }
 
   let limitsLoading = false;
-  async function loadActiveModel() {
-    try {
-      const res = await api('/config');
-      const docs = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
-      let model = null;
-      for (const doc of docs) {
-        const m = doc?.info?.model || doc?.model;
-        if (m && (m.model || m.modelID || m.id)) { model = m; break; }
-      }
-      if (typeof model === 'string') {
-        const parts = model.split('/');
-        state.activeModel = { providerID: parts[0] || 'opencode', modelID: parts.slice(1).join('/') || parts[0] };
-      } else if (model) {
-        state.activeModel = {
-          providerID: model.providerID || model.provider || 'opencode',
-          modelID: model.modelID || model.model || model.id || ''
-        };
-      }
-    } catch (_) {}
-  }
-
-  async function loadLimits() {
+  async function loadLimits(force = false) {
     if (limitsLoading) return;
     limitsLoading = true;
     try {
-      const [limRes] = await Promise.all([
-        api('/experimental/usage/limits'),
-        loadActiveModel()
-      ]);
-      state.limit = pickLimit(limRes?.data);
+      const res = await fetch('/widget/limits' + (force ? '?t=' + Date.now() : ''));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data && data.ok) {
+        const prev = state.limits || {};
+        if (!data.stats && prev.stats) data.stats = prev.stats;
+        if ((!Array.isArray(data.balances) || !data.balances.length) && prev.balances?.length) data.balances = prev.balances;
+        if (!data.activeModel && prev.activeModel) data.activeModel = prev.activeModel;
+        if ((!Array.isArray(data.models) || !data.models.length) && prev.models?.length) data.models = prev.models;
+        state.limits = data;
+        if (data.activeModel) {
+          state.activeModel = {
+            providerID: data.activeModel.providerID,
+            modelID: data.activeModel.modelID,
+          };
+        }
+        if (Array.isArray(data.models)) {
+          state.freeModels = data.models
+            .filter((m) => m.providerID === 'opencode' && m.free)
+            .map((m) => ({ id: m.modelID, providerID: m.providerID, name: m.name }));
+        }
+      }
     } catch (_) {
-      /* keep last known value */
+      /* keep last known values */
     } finally {
       limitsLoading = false;
       renderLimit();
@@ -1747,10 +1962,28 @@
   els.sideNewBtn.addEventListener('click', newTopic);
   els.sideToggle.addEventListener('click', () => sideSetHidden(true));
   els.sideReopen.addEventListener('click', () => sideSetHidden(false));
-  els.bottomTopics.addEventListener('click', () => sideSetHidden(!els.app.classList.contains('sidebar-hidden')));
-  els.bottomInspector.addEventListener('click', () => insSetHidden(!els.app.classList.contains('inspector-hidden')));
-  els.bottomTop.addEventListener('click', () => topSetHidden(!els.limitBar.classList.contains('hidden')));
-  els.bottomDash.addEventListener('click', () => dashSetHidden(!els.dashboardPanel.classList.contains('hidden')));
+  els.leftEdgeTab.addEventListener('click', () => sideSetHidden(!els.app.classList.contains('sidebar-hidden')));
+  els.bottomTopics?.addEventListener('click', () => sideSetHidden(!els.app.classList.contains('sidebar-hidden')));
+  els.bottomInspector?.addEventListener('click', () => insSetHidden(!els.app.classList.contains('inspector-hidden')));
+  els.bottomTop?.addEventListener('click', () => topSetHidden(!els.limitBar.classList.contains('hidden')));
+  els.bottomDash?.addEventListener('click', () => dashSetHidden(!els.dashboardPanel.classList.contains('widgets-off')));
+  document.querySelectorAll('.widget-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!els.dashboardPanel || els.dashboardPanel.classList.contains('widgets-off')) return;
+      const name = btn.dataset.widgetTab;
+      const panel = btn.closest('.widget-panel');
+      const willOpen = !!panel && !panel.classList.contains('open');
+      if (willOpen) {
+        sideSetHidden(true);
+        insSetHidden(true);
+      }
+      document.querySelectorAll('.widget-panel').forEach((p) => {
+        p.classList.toggle('open', p === panel && willOpen);
+      });
+      updateComposerLift();
+      if (willOpen && name === 'chart') setTimeout(drawLuncChart, 270);
+    });
+  });
   els.calPrev.addEventListener('click', () => {
     const m = state.dash.calMonth;
     state.dash.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1);
@@ -1761,12 +1994,20 @@
     state.dash.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1);
     renderCalendar();
   });
+  els.calTitle?.addEventListener('click', () => {
+    state.dash.calMonth = new Date();
+    renderCalendar();
+  });
   els.dashCity.addEventListener('change', () => {
     const city = els.dashCity.value.trim() || 'Екатеринбург';
     state.dash.weatherCity = city;
     try { localStorage.setItem('oc-chat-weather-city', city); } catch (_) {}
     loadWeather();
   });
+  els.dashCity.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); els.dashCity.blur(); }
+  });
+  els.dashWeatherRefresh?.addEventListener('click', () => loadWeather());
   function applyPair() {
     const base = (els.dashPairBase?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'LUNC';
     const quote = (els.dashPairQuote?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'USDT';
@@ -1797,40 +2038,85 @@
     scheduleLuncRefresh();
     loadLunc();
   });
-  els.limitBar.addEventListener('click', async (e) => {
-    const badge = e.target.closest('.model-badge-btn[data-model-id]');
-    if (badge) {
-      e.preventDefault();
-      e.stopPropagation();
-      const modelID = badge.dataset.modelId;
-      const providerID = badge.dataset.providerId || 'opencode';
-      if (!modelID) return;
-      try {
-        badge.disabled = true;
-        const r = await fetch('/config/model', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ providerID, modelID })
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
-        state.activeModel = { providerID, modelID };
-        renderLimit();
-        toast(`Модель переключена: ${providerID}/${modelID}`);
-      } catch (err) {
-        toast('Не удалось переключить модель: ' + err.message);
-      } finally {
-        badge.disabled = false;
-      }
-      return;
+  els.limitBar.addEventListener('change', async (e) => {
+    const sel = e.target.closest('.limit-model-select');
+    if (!sel) return;
+    const opt = sel.selectedOptions && sel.selectedOptions[0];
+    const providerID = opt ? opt.dataset.provider : '';
+    const modelID = opt ? opt.dataset.model : '';
+    if (!providerID || !modelID) return;
+    try {
+      sel.disabled = true;
+      const r = await fetch('/config/model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providerID, modelID })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
+      state.activeModel = { providerID, modelID };
+      toast(`Модель переключена: ${providerID}/${modelID}`);
+    } catch (err) {
+      toast('Не удалось переключить модель: ' + err.message);
+    } finally {
+      sel.disabled = false;
+      loadLimits(true);
     }
-    loadLimits();
+  });
+  els.limitBar.addEventListener('click', (e) => {
+    if (e.target.closest('.limit-model-select')) return;
+    loadLimits(true);
   });
   els.sendBtn.addEventListener('click', sendMessage);
-  els.attachBtn.addEventListener('click', () => els.fileInput.click());
+  function toggleAttachMenu(show) {
+    if (!els.attachMenu) return;
+    const open = show === undefined ? els.attachMenu.hidden : show;
+    els.attachMenu.hidden = !open;
+    els.attachBtn.setAttribute('aria-expanded', String(open));
+  }
+  els.attachBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAttachMenu();
+  });
+  async function pickPhotoFromGallery() {
+    try {
+      const r = await fetch('/pick-photo', { method: 'POST' });
+      const data = await r.json().catch(() => ({}));
+      if (!data.ok) {
+        if (data.error) toast(data.error);
+        return;
+      }
+      for (const f of (data.files || [])) {
+        state.attachments.push({ name: f.name, type: f.type || '', size: f.size || 0, dataUrl: f.dataUrl });
+      }
+      renderAttachments();
+      syncSendButton();
+      els.input.focus();
+    } catch (err) {
+      toast('Не удалось открыть галерею: ' + err.message);
+      els.photoInput.click();
+    }
+  }
+  els.attachPhotoBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAttachMenu(false);
+    pickPhotoFromGallery();
+  });
+  els.attachFileBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAttachMenu(false);
+    els.fileInput.click();
+  });
+  els.photoInput?.addEventListener('change', () => {
+    addFiles(els.photoInput.files);
+    els.photoInput.value = '';
+  });
   els.fileInput.addEventListener('change', () => {
     addFiles(els.fileInput.files);
     els.fileInput.value = '';
+  });
+  document.addEventListener('click', (e) => {
+    if (els.attachMenu && !els.attachMenu.hidden && !e.target.closest('.attach-anchor')) toggleAttachMenu(false);
   });
   els.attachList.addEventListener('click', (e) => {
     const del = e.target.closest('.attach-del');
@@ -1859,14 +2145,45 @@
     if (!els.emojiPopover.hidden && !e.target.closest('.emoji-anchor')) toggleEmojiPicker(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.emojiPopover.hidden) toggleEmojiPicker(false);
+    if (e.key === 'Escape') {
+      if (!els.emojiPopover.hidden) toggleEmojiPicker(false);
+      toggleAttachMenu(false);
+    }
   });
 
+  function insertAtCursor(text) {
+    const el = els.input;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    const pos = start + text.length;
+    try { el.setSelectionRange(pos, pos); } catch (_) {}
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 180) + 'px';
+    syncSendButton();
+  }
+  let inputComposing = false;
+  ['click', 'touchend'].forEach((ev) => {
+    document.getElementById('composer')?.addEventListener(ev, (e) => {
+      if (e.target === els.input || e.target.closest('button, .emoji-anchor')) return;
+      els.input.focus();
+      const end = els.input.value.length;
+      try { els.input.setSelectionRange(end, end); } catch (_) {}
+    });
+  });
+  ['pointerdown', 'touchstart'].forEach((ev) => {
+    els.input.addEventListener(ev, () => { els.input.focus(); }, { passive: true });
+  });
+  els.input.addEventListener('compositionstart', () => { inputComposing = true; });
+  els.input.addEventListener('compositionend', () => { inputComposing = false; });
   els.input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !inputComposing) {
+      e.preventDefault();
+      sendMessage();
+    }
   });
   els.input.addEventListener('input', () => {
-    capitalizeInput();
+    // Do not rewrite the value while typing: on Android IME/autocorrect this breaks composition.
     els.input.style.height = 'auto';
     els.input.style.height = Math.min(els.input.scrollHeight, 180) + 'px';
     syncSendButton();
@@ -1888,16 +2205,6 @@
   });
 
   els.chatContainer.addEventListener('click', (e) => {
-    const sug = e.target.closest('.suggestion');
-    if (sug) {
-      els.input.value = sug.dataset.prompt;
-      capitalizeInput();
-      els.input.style.height = 'auto';
-      els.input.style.height = Math.min(els.input.scrollHeight, 180) + 'px';
-      syncSendButton();
-      els.input.focus();
-      return;
-    }
     const formSubmit = e.target.closest('[data-form-submit]');
     if (formSubmit) {
       submitFormAnswer(formSubmit.dataset.formSubmit, formSubmit.dataset.sessionId, formSubmit);
@@ -1941,6 +2248,7 @@
   els.inspClear.addEventListener('click', () => insClear({ keepPermissions: true }));
   els.inspToggle.addEventListener('click', () => insSetHidden(true));
   els.inspReopen.addEventListener('click', () => insSetHidden(false));
+  els.rightEdgeTab.addEventListener('click', () => insSetHidden(!els.app.classList.contains('inspector-hidden')));
   els.inspBody.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-perm-decision]');
     if (!btn) return;
@@ -1975,6 +2283,7 @@
       `<div>${escapeHtml(weekday)}</div><div>${escapeHtml(fullDate)}</div>`;
   }
 
+  function todayDate() { return new Date(); }
   function calDateKey(year, month, day) {
     return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
   }
@@ -2009,7 +2318,7 @@
     if (key === 'chat') return [document.querySelector('.chat-zone-assistant'), document.querySelector('.chat-zone-user'), document.querySelector('.composer-wrap')].filter(Boolean);
     if (key === 'insp') return [document.querySelector('.inspector')].filter(Boolean);
     if (key === 'top') return [els.limitBar].filter(Boolean);
-    if (key === 'bottom') return [els.dashboardPanel].filter(Boolean);
+    if (key === 'bottom') return Array.from(document.querySelectorAll('.widget-panel'));
     return [];
   }
 
@@ -2134,8 +2443,19 @@
   }
 
   async function openSettings() {
-    let conn = { serviceUrl:'', effectiveUrl:'', serviceConfig:'', opencodeBin:'', port:'' };
+    let conn = { serviceUrl:'', effectiveUrl:'', serviceConfig:'', opencodeBin:'', port:'', workspace:'/root', agent:'build' };
     try { conn = await (await fetch('/config/connection')).json(); } catch (_) {}
+    await loadAgents();
+    let currentModel = null;
+    try {
+      const mres = await api('/model/default');
+      currentModel = mres?.data || null;
+    } catch (_) {}
+    const currentModelLabel = currentModel
+      ? `${currentModel.providerID || ''}/${currentModel.modelID || currentModel.id || ''}${currentModel.name ? ' · ' + currentModel.name : ''}`
+      : (state.activeModel ? `${state.activeModel.providerID || ''}/${state.activeModel.modelID || ''}` : 'не определена');
+    const agentOptions = (state.agents.length ? state.agents : [{id:'build', name:'Build'}, {id:'plan', name:'Plan'}])
+      .map(a => `<option value="${escapeHtml(a.id)}" ${state.agent === a.id ? 'selected' : ''}>${escapeHtml(a.name || a.id)}</option>`).join('');
     const refreshOptions = [
       [10000,'10 сек'],[30000,'30 сек'],[60000,'1 мин'],[120000,'2 мин'],[300000,'5 мин'],[600000,'10 мин']
     ].map(([v,l]) => `<option value="${v}" ${Number(state.dash.refreshMs)===v?'selected':''}>${l}</option>`).join('');
@@ -2146,7 +2466,7 @@
       sidebar: !els.app.classList.contains('sidebar-hidden'),
       inspector: !els.app.classList.contains('inspector-hidden'),
       top: !els.limitBar.classList.contains('hidden'),
-      dash: !els.dashboardPanel.classList.contains('hidden')
+      dash: !els.dashboardPanel.classList.contains('widgets-off')
     };
     openDialog({
       title: 'Настройки',
@@ -2158,7 +2478,6 @@
           <button type="button" class="settings-tab" data-set-tab="top" title="Настройки верхней панели">Верхнее</button>
           <button type="button" class="settings-tab" data-set-tab="bottom" title="Настройки нижней панели">Нижнее</button>
           <button type="button" class="settings-tab" data-set-tab="conn" title="Настройки подключения к ИИ">Подключение</button>
-          <button type="button" class="settings-tab" data-set-tab="about" title="Информация о программе">О программе</button>
         </div>
         <div class="settings-pane active" data-set-pane="topics">
           <label class="settings-row settings-check"><span>Показывать окно тем</span><input id="setShowSidebar" type="checkbox" ${panels.sidebar?'checked':''}></label>
@@ -2166,7 +2485,7 @@
         </div>
         <div class="settings-pane" data-set-pane="chat">
           <label class="settings-row"><span>Размер шрифта чата (px)</span><input class="modal-input settings-input" id="setFontSize" type="number" min="12" max="22" value="${escapeHtml(String(state.settings.chatFontSize || 15))}"></label>
-          <label class="settings-row"><span>Маркер AI WorkStation</span>
+          <label class="settings-row"><span>Маркер AI WorkStation Mobile</span>
             <div class="settings-marker-wrap">
               <select class="modal-input settings-input" id="setEvaMarker">
                 ${[['●','Круг'],['■','Квадрат'],['▲','Треугольник'],['★','Звёздочка'],['/','Слеш'],['#','Решётка']].map(([v,l])=>`<option value="${v}" ${state.settings.evaMarker===v?'selected':''}>${l} (${v})</option>`).join('')}
@@ -2214,39 +2533,52 @@
               <option value="custom" ${(conn.provider||'')==='custom'?'selected':''}>Другой HTTP API</option>
             </select>
           </label>
+          <label class="settings-row"><span>Агент OpenCode</span>
+            <select class="modal-input settings-input" id="setAgent">${agentOptions}</select>
+          </label>
+          <div class="settings-row"><span>Рабочая папка</span><div class="settings-static">${escapeHtml(conn.workspace || '/root')}</div></div>
+          <div class="settings-row"><span>Текущая модель OpenCode</span><div class="settings-static">${escapeHtml(currentModelLabel)}</div></div>
           <label class="settings-row"><span>URL сервиса / API</span><input class="modal-input settings-input" id="setServiceUrl" type="text" placeholder="для OpenCode: авто (opencode service status)" value="${escapeHtml(conn.serviceUrl || '')}"></label>
-          <label class="settings-row"><span>API ключ / токен</span><input class="modal-input settings-input" id="setApiKey" type="password" placeholder="если требуется" value="${escapeHtml(conn.apiKey || '')}"></label>
-          <label class="settings-row"><span>Модель (ID)</span><input class="modal-input settings-input" id="setConnModel" type="text" placeholder="например gpt-4o-mini" value="${escapeHtml(conn.model || '')}"></label>
+          <label class="settings-row"><span>API ключ / токен (для API)</span><input class="modal-input settings-input" id="setApiKey" type="password" placeholder="для OpenCode не требуется" value="${escapeHtml(conn.apiKey || '')}"></label>
+          <label class="settings-row"><span>Модель API (ID)</span><input class="modal-input settings-input" id="setConnModel" type="text" placeholder="например gpt-4o-mini (для OpenAI/HTTP API)" value="${escapeHtml(conn.model || '')}"></label>
           <div class="settings-row"><span>Текущий адрес</span><div class="settings-static" id="setConnEffective">${escapeHtml(conn.effectiveUrl || 'не найден')}</div></div>
           <div class="settings-row"><span>Файл авторизации OpenCode</span><div class="settings-static">${escapeHtml(conn.serviceConfig || '')}</div></div>
           <div class="settings-row"><span>Исполняемый файл OpenCode</span><div class="settings-static">${escapeHtml(conn.opencodeBin || '')}</div></div>
           <div class="settings-row settings-row-actions"><span>Проверка</span><button type="button" class="secondary settings-reset-btn" id="setTestConn" title="Проверить подключение к сервису">Проверить подключение</button></div>
+          <div class="settings-row settings-row-actions"><span>Русский ввод</span><button type="button" class="secondary settings-reset-btn" id="setOpenBrowser" title="Открыть приложение в браузере Android с системной клавиатурой">Открыть в браузере телефона</button></div>
           <div class="settings-hint" id="setConnStatus">OpenCode работает полностью (сессии, инструменты, SSE). Режимы OpenAI-совместимый/Другой HTTP API сохраняются и проверяются; для полного чата нужен OpenCode или OpenCode-совместимый API с тем же протоколом.</div>
         </div>
         <div class="settings-pane" data-set-pane="about">
           <div class="about-block">
-            <div class="about-title"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
-            <div class="about-line"><span>Версия:</span> Ver 0.0.1a</div>
+            <div class="about-title"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
+            <div class="about-line"><span>Версия:</span> Ver 0.0.1b (мобильная версия)</div>
             <div class="about-line"><span>Автор:</span> Adam Noue</div>
-            <div class="about-line"><span>Назначение:</span> локальная рабочая станция для работы с ИИ-агентами и чат-интерфейсами.</div>
-            <div class="about-line"><span>Подключение:</span> OpenCode (полная поддержка), а также настройки для OpenAI-совместимых/HTTP API.</div>
-            <div class="about-line"><span>Данные:</span> настройки и темы хранятся локально на компьютере пользователя.</div>
-            <div class="about-line"><span>Интерфейс:</span> темы, чат, ход работы, дашборд, календарь дел, график, настройка оформления окон.</div>
-            <div class="about-line"><span>Поддержать проект:</span> <a href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" style="color:#7fd3ff">DonationAlerts</a></div>
-            <div class="about-qr"><img src="/donationalerts-qr.png" alt="QR код DonationAlerts" class="about-qr-img"></div>
+            <div class="about-line"><span>Назначение:</span> мобильный клиент для работы с ИИ-агентом OpenCode (агент Build и другие агенты OpenCode, рабочая папка /root).</div>
+            <div class="about-line"><span>Подключение:</span> OpenCode — полная работа чата, тем, инструментов и потока событий. OpenAI-совместимый и другой HTTP API — сохранение настроек и проверка подключения.</div>
+            <div class="about-line"><span>Данные:</span> настройки интерфейса хранятся локально в браузере (localStorage), темы и сообщения — в OpenCode на устройстве.</div>
+            <div class="about-line"><span>Интерфейс:</span> нумерованные темы с переименованием и удалением, чат, ход работы, дашборд (часы, погода, календарь дел, график), боковые и нижние панели, оформление окон.</div>
+          </div>
+          <div class="about-donate">
+            <div class="about-line"><span>Поддержать проект:</span> <a class="about-donate-link" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener">https://www.donationalerts.com/r/adamnoue</a></div>
+            <a class="about-donate-qr" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" title="Открыть DonationAlerts">
+              <img src="/donationalerts-qr.png" alt="QR-код DonationAlerts">
+            </a>
           </div>
         </div>
         <div class="settings-common">
+          <button type="button" class="settings-tab" data-set-tab="about" title="Информация о программе">О программе</button>
           <button type="button" class="secondary settings-reset-btn" id="setResetUi" title="Сбросить настройки интерфейса">Сбросить настройки UI</button>
         </div>`,
       okText: 'Сохранить',
+      dialogClass: 'modal-settings',
       onOk: async () => {
+        const narrow = matchMedia('(max-width: 820px)').matches;
         const showSidebar = document.getElementById('setShowSidebar')?.checked;
         const showInspector = document.getElementById('setShowInspector')?.checked;
         const showTop = document.getElementById('setShowTop')?.checked;
         const showDash = document.getElementById('setShowDash')?.checked;
-        sideSetHidden(!showSidebar);
-        insSetHidden(!showInspector);
+        sideSetHidden(!showSidebar, { exclusive: narrow });
+        insSetHidden(!showInspector, { exclusive: narrow });
         topSetHidden(!showTop);
         dashSetHidden(!showDash);
 
@@ -2287,6 +2619,9 @@
         const serviceUrl = (document.getElementById('setServiceUrl')?.value || '').trim();
         const apiKey = (document.getElementById('setApiKey')?.value || '').trim();
         const connModel = (document.getElementById('setConnModel')?.value || '').trim();
+        const chosenAgent = (document.getElementById('setAgent')?.value || 'build').trim() || 'build';
+        state.agent = chosenAgent;
+        try { localStorage.setItem('oc-chat-agent', chosenAgent); } catch (_) {}
         try { await fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider, serviceUrl, apiKey, model: connModel }) }); } catch (_) {}
 
         loadWeather();
@@ -2304,6 +2639,12 @@
         els.modalBody.querySelectorAll('[data-set-pane]').forEach(p => p.classList.toggle('active', p.dataset.setPane === tab));
       });
     });
+    if (matchMedia('(max-width: 820px)').matches) {
+      const cbSide = document.getElementById('setShowSidebar');
+      const cbInsp = document.getElementById('setShowInspector');
+      cbSide?.addEventListener('change', () => { if (cbSide.checked && cbInsp) cbInsp.checked = false; });
+      cbInsp?.addEventListener('change', () => { if (cbInsp.checked && cbSide) cbSide.checked = false; });
+    }
     els.modalBody.querySelectorAll('[data-tex-pick]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.texPick;
@@ -2366,10 +2707,15 @@
       }
     });
 
+    document.getElementById('setOpenBrowser')?.addEventListener('click', async () => {
+      try { await fetch('/open-browser', { method: 'POST' }); toast('Открываю в браузере телефона'); }
+      catch (e) { toast('Не удалось открыть браузер: ' + e.message); }
+    });
+
     const resetBtn = document.getElementById('setResetUi');
     resetBtn?.addEventListener('click', () => {
       if (!confirm('Сбросить настройки интерфейса (город, пара, график, шрифт, панели)?')) return;
-      ['oc-chat-settings','oc-chat-weather-city','oc-chat-pair','oc-chat-interval','oc-chat-refresh-ms','oc-chat-ui-panels','oc-chat-sidebar-hidden','oc-chat-insp-hidden','oc-chat-dash-hidden','oc-chat-top-hidden'].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+      ['oc-chat-settings','oc-chat-weather-city','oc-chat-pair','oc-chat-interval','oc-chat-refresh-ms','oc-chat-ui-panels','oc-chat-sidebar-hidden','oc-chat-insp-hidden','oc-chat-dash-hidden','oc-chat-widgets-hidden','oc-chat-top-hidden'].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
       try { fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'opencode', serviceUrl:'', apiKey:'', model:'' }) }); } catch (_) {}
       state.settings.chatFontSize = 15;
       state.settings.evaMarker = '●';
@@ -2384,7 +2730,8 @@
       state.dash.interval = '1h';
       state.dash.refreshMs = 120000;
       applySettings();
-      sideSetHidden(false); insSetHidden(false); topSetHidden(false); dashSetHidden(false);
+      const narrow = matchMedia('(max-width: 820px)').matches;
+      sideSetHidden(narrow, { exclusive: false }); insSetHidden(narrow, { exclusive: false }); topSetHidden(false); dashSetHidden(false);
       closeDialog();
       initDashboard();
       toast('Настройки интерфейса сброшены');
@@ -2420,6 +2767,7 @@
       title,
       body: renderDayTasksHtml(key),
       okText: 'Закрыть',
+      dialogClass: 'modal-tasks',
       onOk: async () => true
     });
     const input = els.modalBody.querySelector('#calTaskInput');
@@ -2429,7 +2777,10 @@
   function renderCalendar() {
     const m = state.dash.calMonth;
     const year = m.getFullYear(), month = m.getMonth();
+    const todayMonth = year === todayDate().getFullYear() && month === todayDate().getMonth();
     els.calTitle.textContent = m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+    els.calTitle.classList.toggle('can-today', !todayMonth);
+    els.calTitle.title = todayMonth ? 'Текущий месяц' : 'Нажмите, чтобы вернуться к текущему месяцу';
     const first = new Date(year, month, 1);
     const offset = (first.getDay() + 6) % 7;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -2441,7 +2792,9 @@
       const isToday = year === today.getFullYear() && month === today.getMonth() && day === today.getDate();
       const status = dayTaskStatus(key);
       const cls = ['cal-cell', 'cal-day', isToday ? 'today' : '', status].filter(Boolean).join(' ');
-      html += `<button type="button" class="${cls}" data-cal-date="${escapeHtml(key)}" title="Открыть дела на ${escapeHtml(key)}">${day}</button>`;
+      const taskCount = ((state.dash.tasks && state.dash.tasks[key]) || []).length;
+      const tip = taskCount ? `Открыть дела на ${key} (${taskCount})` : `Открыть дела на ${key}`;
+      html += `<button type="button" class="${cls}" data-cal-date="${escapeHtml(key)}" title="${escapeHtml(tip)}">${day}</button>`;
     }
     els.calDays.innerHTML = html;
   }
@@ -2460,6 +2813,25 @@
     return '⛈️';
   }
 
+  function weatherDesc(code) {
+    const c = Number(code);
+    if (c === 0) return 'Ясно';
+    if (c <= 2) return 'Малооблачно';
+    if (c === 3) return 'Пасмурно';
+    if (c <= 48) return 'Туман';
+    if (c <= 57) return 'Морось';
+    if (c <= 67) return 'Дождь';
+    if (c <= 77) return 'Снег';
+    if (c <= 82) return 'Ливни';
+    if (c <= 86) return 'Снегопад';
+    return 'Гроза';
+  }
+
+  function formatTemp(t) {
+    const n = Math.round(Number(t));
+    return (n > 0 ? '+' : '') + n + '°';
+  }
+
   async function loadWeather() {
     const city = state.dash.weatherCity;
     try {
@@ -2468,22 +2840,61 @@
       const data = await res.json();
       const d = data.daily || {};
       const times = d.time || [];
-      if (!times.length) { els.dashWeather.innerHTML = '<div class="dash-muted">Нет данных</div>'; return; }
+      if (!times.length) {
+        if (els.dashWeatherNow) els.dashWeatherNow.innerHTML = '';
+        els.dashWeather.innerHTML = '<div class="dash-muted">Нет данных</div>';
+        return;
+      }
       els.dashCity.value = data.city || city;
+      if (els.dashWeatherNow) {
+        const cur = data.current || {};
+        if (cur.temperature_2m != null) {
+          const feels = cur.apparent_temperature != null ? `ощущается ${formatTemp(cur.apparent_temperature)}` : '';
+          const hum = cur.relative_humidity_2m != null ? `влажн. ${Math.round(cur.relative_humidity_2m)}%` : '';
+          const wind = cur.wind_speed_10m != null ? `ветер ${Math.round(cur.wind_speed_10m)} км/ч` : '';
+          const meta = [feels, hum, wind].filter(Boolean).join(' · ');
+          els.dashWeatherNow.innerHTML =
+            `<span class="w-now-icon">${weatherIcon(cur.weather_code)}</span>` +
+            `<span class="w-now-main"><b>${formatTemp(cur.temperature_2m)}</b><span>${escapeHtml(weatherDesc(cur.weather_code))}</span></span>` +
+            (meta ? `<span class="w-now-meta">${escapeHtml(meta)}</span>` : '');
+        } else {
+          els.dashWeatherNow.innerHTML = '';
+        }
+      }
       els.dashWeather.innerHTML = times.map((t, i) => {
         const dt = new Date(t + 'T12:00:00');
         const label = dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
         const wd = dt.toLocaleDateString('ru-RU', { weekday: 'short' });
         const hi = Math.round(d.temperature_2m_max?.[i] ?? 0);
         const lo = Math.round(d.temperature_2m_min?.[i] ?? 0);
-        return `<div class="w-day" title="${escapeHtml(t)}">` +
+        const code = d.weather_code?.[i];
+        return `<div class="w-day" title="${escapeHtml(t)} · ${escapeHtml(weatherDesc(code))}">` +
           `<span class="w-date">${escapeHtml(wd)} ${escapeHtml(label)}</span>` +
-          `<span class="w-icon">${weatherIcon(d.weather_code?.[i])}</span>` +
-          `<span class="w-temp"><b>${hi > 0 ? '+' : ''}${hi}°</b> <em>${lo > 0 ? '+' : ''}${lo}°</em></span></div>`;
+          `<span class="w-icon">${weatherIcon(code)}</span>` +
+          `<span class="w-temp"><b>${formatTemp(hi)}</b> <em>${formatTemp(lo)}</em></span></div>`;
       }).join('');
     } catch (_) {
+      if (els.dashWeatherNow) els.dashWeatherNow.innerHTML = '';
       els.dashWeather.innerHTML = '<div class="dash-muted">Погода недоступна</div>';
     }
+  }
+
+  function formatPrice(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '—';
+    if (Math.abs(n) >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    if (Math.abs(n) >= 1) return n.toFixed(4);
+    if (Math.abs(n) >= 0.01) return n.toFixed(5);
+    if (Math.abs(n) >= 0.0001) return n.toFixed(6);
+    return n.toFixed(8);
+  }
+
+  function formatAxisPrice(v, span) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '';
+    const digits = Math.max(2, Math.min(8, Math.ceil(-Math.log10(Math.abs(span || n || 1))) + 2));
+    if (Math.abs(n) >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 1 });
+    return n.toFixed(digits);
   }
 
   function drawLuncChart() {
@@ -2506,31 +2917,56 @@
       if (hi > max) max = hi;
       if (lo < min) min = lo;
     }
+    const rawSpan = (max - min) || Math.max(Math.abs(max) * 0.02, 1e-8);
+    const padSpan = rawSpan * 0.12;
+    min -= padSpan;
+    max += padSpan;
     const span = (max - min) || 1;
-    const padTop = 10, padBottom = 16;
+    const padL = 3, padR = Math.min(58, Math.max(42, w * 0.22));
+    const padTop = 8, padBottom = 6;
+    const plotW = Math.max(20, w - padL - padR);
     const plotH = h - padTop - padBottom;
     const y = (p) => padTop + (1 - (p - min) / span) * plotH;
-    ctx.strokeStyle = 'rgba(255,255,255,.09)';
     ctx.lineWidth = 1;
+    ctx.font = '9px "Ubuntu Mono", monospace';
     for (let i = 0; i <= 3; i++) {
       const gy = padTop + plotH * i / 3;
-      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      const val = max - span * i / 3;
+      ctx.strokeStyle = 'rgba(255,255,255,.09)';
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + plotW, gy); ctx.stroke();
+      ctx.fillStyle = 'rgba(224,224,224,.55)';
+      ctx.fillText(formatAxisPrice(val, span), padL + plotW + 4, Math.max(9, Math.min(h - 2, gy + 3)));
     }
-    const step = w / shown.length;
+    const step = plotW / shown.length;
     const bodyW = Math.max(2, Math.min(9, step * 0.62));
     shown.forEach((c, i) => {
       const o = Number(c[1]), hi = Number(c[2]), lo = Number(c[3]), cl = Number(c[4]);
-      const cx = i * step + step / 2;
+      const cx = padL + i * step + step / 2;
       const up = cl >= o;
       ctx.strokeStyle = ctx.fillStyle = up ? '#3dff8a' : '#e2555e';
       ctx.beginPath(); ctx.moveTo(cx, y(hi)); ctx.lineTo(cx, y(lo)); ctx.stroke();
       const top = y(Math.max(o, cl)), bot = y(Math.min(o, cl));
       ctx.fillRect(cx - bodyW / 2, top, bodyW, Math.max(1, bot - top));
     });
-    ctx.fillStyle = 'rgba(224,224,224,.65)';
-    ctx.font = '10px "Ubuntu Mono", monospace';
-    ctx.fillText(max.toPrecision(5), 2, 9);
-    ctx.fillText(min.toPrecision(5), 2, h - 3);
+    const lastCandle = shown[shown.length - 1];
+    const last = Number(lastCandle[4]);
+    const prevClose = Number(shown[Math.max(0, shown.length - 2)][4]);
+    const lastUp = last >= prevClose;
+    const ly = y(last);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = lastUp ? 'rgba(61,255,138,.65)' : 'rgba(226,85,94,.65)';
+    ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(padL + plotW, ly); ctx.stroke();
+    ctx.restore();
+    const label = formatPrice(last);
+    ctx.font = '700 9px "Ubuntu Mono", monospace';
+    const tw = ctx.measureText(label).width + 8;
+    const lx = Math.max(padL + plotW + 2, w - tw - 2);
+    const lyBox = Math.max(8, Math.min(h - 8, ly));
+    ctx.fillStyle = lastUp ? 'rgba(20,90,58,.92)' : 'rgba(110,32,40,.92)';
+    ctx.fillRect(lx, lyBox - 7, tw, 13);
+    ctx.fillStyle = lastUp ? '#8dffbd' : '#ff9aa2';
+    ctx.fillText(label, lx + 4, lyBox + 2);
   }
 
   async function loadLunc() {
@@ -2544,10 +2980,10 @@
       state.dash.candles = candles;
       if (candles.length) {
         const last = Number(candles[candles.length - 1][4]);
-        const prev = Number(candles[Math.max(0, candles.length - 25)][4]);
+        const barsBack = interval === '1h' ? 24 : (interval === '1d' ? 1 : (interval === '1M' ? 1 : Math.min(60, candles.length - 1)));
+        const prev = Number(candles[Math.max(0, candles.length - 1 - barsBack)][4]);
         const diff = prev ? ((last - prev) / prev) * 100 : 0;
-        const price = last >= 1 ? last.toFixed(4) : last.toFixed(8);
-        els.luncPrice.textContent = '$' + price + ' (' + (diff >= 0 ? '+' : '') + diff.toFixed(2) + '%)';
+        els.luncPrice.textContent = '$' + formatPrice(last) + ' (' + (diff >= 0 ? '+' : '') + diff.toFixed(2) + '%)';
         els.luncPrice.className = 'dash-price ' + (diff >= 0 ? 'up' : 'down');
       } else {
         els.luncPrice.textContent = 'нет данных';
@@ -2555,6 +2991,8 @@
       }
       drawLuncChart();
     } catch (_) {
+      state.dash.candles = [];
+      drawLuncChart();
       els.luncPrice.textContent = 'недоступно';
       els.luncPrice.className = 'dash-price';
     }
@@ -2603,11 +3041,14 @@
     renderTodayTasks();
     loadWeather();
     loadLunc();
-    setInterval(drawClock, 1000);
-    setInterval(renderTodayTasks, 60000);
-    setInterval(loadWeather, 30 * 60 * 1000);
+    if (!state.dash._timersStarted) {
+      state.dash._timersStarted = true;
+      setInterval(drawClock, 1000);
+      setInterval(renderTodayTasks, 60000);
+      setInterval(loadWeather, 30 * 60 * 1000);
+      if (window.ResizeObserver && els.luncCanvas) new ResizeObserver(drawLuncChart).observe(els.luncCanvas);
+    }
     scheduleLuncRefresh();
-    if (window.ResizeObserver) new ResizeObserver(drawLuncChart).observe(els.luncCanvas);
   }
 
   /* ---------------- Attachments ---------------- */
@@ -2720,12 +3161,17 @@
 
   /* ---------------- Init ---------------- */
   function init() {
+    loadAgentPrefs();
     document.documentElement.dataset.theme = localStorage.getItem('oc-chat-theme') ||
       (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const narrowScreen = matchMedia('(max-width: 820px)').matches;
     try {
-      sideSetHidden(localStorage.getItem('oc-chat-sidebar-hidden') === '1');
-      insSetHidden(localStorage.getItem('oc-chat-insp-hidden') === '1');
-      dashSetHidden(localStorage.getItem('oc-chat-dash-hidden') === '1');
+      const savedSidebar = localStorage.getItem('oc-chat-sidebar-hidden');
+      const savedInspector = localStorage.getItem('oc-chat-insp-hidden');
+      const savedWidgets = localStorage.getItem('oc-chat-widgets-hidden');
+      sideSetHidden(savedSidebar === null ? narrowScreen : savedSidebar === '1', { exclusive: false });
+      insSetHidden(savedInspector === null ? narrowScreen : savedInspector === '1', { exclusive: false });
+      dashSetHidden(savedWidgets === '1');
       topSetHidden(localStorage.getItem('oc-chat-top-hidden') === '1');
       insApplyFilter(localStorage.getItem('oc-chat-insp-filter') || 'all');
     } catch (_) {}
@@ -2753,10 +3199,49 @@
       }
     }
     bootTopics();
-    setInterval(() => { drawLimitTimer(); insRenderMeta(); }, 1000);
+    positionEdgeTabs();
+    updateKeyboardOffset();
+    requestAnimationFrame(positionEdgeTabs);
+    window.addEventListener('resize', () => { updateKeyboardOffset(); positionEdgeTabs(); });
+    window.addEventListener('orientationchange', () => {
+      updateKeyboardOffset();
+      setTimeout(() => { updateKeyboardOffset(); positionEdgeTabs(); }, 80);
+      setTimeout(() => { updateKeyboardOffset(); positionEdgeTabs(); }, 350);
+    });
+    if (window.visualViewport) {
+      const onVv = () => { updateKeyboardOffset(); positionEdgeTabs(); };
+      window.visualViewport.addEventListener('resize', onVv);
+      window.visualViewport.addEventListener('scroll', onVv);
+    }
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(() => { updateComposerLift(); positionEdgeTabs(); });
+      ro.observe(document.body);
+      const cw = document.querySelector('.composer-wrap');
+      if (cw) ro.observe(cw);
+      document.querySelectorAll('.widget-panel').forEach((p) => ro.observe(p));
+    }
+    for (const evt of ['focusin', 'focusout']) {
+      document.addEventListener(evt, () => {
+        updateKeyboardOffset();
+        requestAnimationFrame(positionEdgeTabs);
+        setTimeout(() => { updateKeyboardOffset(); positionEdgeTabs(); }, 120);
+        setTimeout(() => { updateKeyboardOffset(); positionEdgeTabs(); }, 350);
+        setTimeout(() => { updateKeyboardOffset(); positionEdgeTabs(); }, 700);
+      });
+    }
+    setInterval(() => { drawLimitTimer(); insRenderMeta(); positionEdgeTabs(); }, 1000);
     setInterval(loadLimits, 60000);
     setInterval(loadTopics, 15000);
-    setInterval(() => { if (state.activeId && !document.hidden) syncSessionState(state.activeId); }, 8000);
+    setInterval(() => {
+      if (!state.activeId || document.hidden) return;
+      const sid = state.activeId;
+      syncSessionState(sid).then(() => {
+        if (state.activeId === sid) loadMessages(sid).catch(() => {});
+      });
+    }, 4000);
+    setInterval(() => {
+      if (state.activeId && !document.hidden) loadMessages(state.activeId).catch(() => {});
+    }, 2500);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       if (state.activeId) { syncSessionState(state.activeId); loadMessages(state.activeId).catch(() => {}); }
@@ -2815,6 +3300,7 @@
       els.modalBody.querySelector('[data-task-add]')?.click();
     });
     loadSettings();
+    loadAgents().then(() => { if (els.chatZoneAssistant?.querySelector('.welcome')) renderWelcome(); });
     $('sideSettingsBtn')?.addEventListener('click', openSettings);
     initDashboard();
     initChoices();
