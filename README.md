@@ -5,6 +5,8 @@
 ## Поддержать проект
 https://www.donationalerts.com/r/adamnoue
 
+![DonationAlerts QR](donationalerts-qr.png)
+
 ## Установка (Arch Linux / Omalauncher)
 ```bash
 git clone https://github.com/ADaMNoue/ai-workstation-mobile.git

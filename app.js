@@ -2233,6 +2233,7 @@
             <div class="about-line"><span>Данные:</span> настройки и темы хранятся локально на компьютере пользователя.</div>
             <div class="about-line"><span>Интерфейс:</span> темы, чат, ход работы, дашборд, календарь дел, график, настройка оформления окон.</div>
             <div class="about-line"><span>Поддержать проект:</span> <a href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" style="color:#7fd3ff">DonationAlerts</a></div>
+            <div class="about-qr"><img src="/donationalerts-qr.png" alt="QR код DonationAlerts" class="about-qr-img"></div>
           </div>
         </div>
         <div class="settings-common">
