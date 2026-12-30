@@ -2,6 +2,9 @@
 
 Мобильная/портативная версия AI WorkStation (Ver 0.0.1a).
 
+## Поддержать проект
+https://www.donationalerts.com/r/adamnoue
+
 ## Установка (Arch Linux / Omalauncher)
 ```bash
 git clone https://github.com/ADaMNoue/ai-workstation-mobile.git

@@ -2232,6 +2232,7 @@
             <div class="about-line"><span>Подключение:</span> OpenCode (полная поддержка), а также настройки для OpenAI-совместимых/HTTP API.</div>
             <div class="about-line"><span>Данные:</span> настройки и темы хранятся локально на компьютере пользователя.</div>
             <div class="about-line"><span>Интерфейс:</span> темы, чат, ход работы, дашборд, календарь дел, график, настройка оформления окон.</div>
+            <div class="about-line"><span>Поддержать проект:</span> <a href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" style="color:#7fd3ff">DonationAlerts</a></div>
           </div>
         </div>
         <div class="settings-common">
