@@ -1,0 +1,2824 @@
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    app: $('app'),
+    sidebar: $('sidebar'), sideList: $('sideList'), sideSearch: $('sideSearch'),
+    sideNew: $('sideNew'), sideNewBtn: $('sideNewBtn'),
+    sideToggle: $('sideToggle'), sideReopen: $('sideReopen'),
+    sideTodayDate: $('sideTodayDate'), sideTodayTasks: $('sideTodayTasks'),
+    modalBackdrop: $('modalBackdrop'), modalTitle: $('modalTitle'),
+    modalBody: $('modalBody'), modalOk: $('modalOk'), modalCancel: $('modalCancel'),
+    limitBar: $('limitBar'), limitBadges: $('limitBadges'), limitOverall: $('limitOverall'),
+    chatScroll: $('chatScroll'), chatContainer: $('chatContainer'),
+    chatZoneAssistant: $('chatZoneAssistant'), chatZoneUser: $('chatZoneUser'),
+    input: $('input'), sendBtn: $('sendBtn'),
+    choiceBox: $('choiceBox'),
+    stopBtn: $('stopBtn'),
+    stopLabel: $('stopLabel'),
+    emojiBtn: $('emojiBtn'), emojiPopover: $('emojiPopover'),
+    attachBtn: $('attachBtn'), fileInput: $('fileInput'), attachList: $('attachList'),
+    toast: $('toast'),
+    typingIndicator: $('typingIndicator'),
+    bottomTopic: $('bottomTopic'),
+    bottomTopics: $('bottomTopics'), bottomInspector: $('bottomInspector'),
+    bottomTop: $('bottomTop'), bottomDash: $('bottomDash'),
+    limitBar: $('limitBar'), dashboardPanel: $('dashboardPanel'),
+    dashClock: $('dashClock'), dashDate: $('dashDate'), dashTz: $('dashTz'),
+    dashCity: $('dashCity'), dashWeather: $('dashWeather'),
+    dashPairBase: $('dashPairBase'), dashPairQuote: $('dashPairQuote'), dashInterval: $('dashInterval'), dashRefresh: $('dashRefresh'),
+    calPrev: $('calPrev'), calNext: $('calNext'), calTitle: $('calTitle'), calDays: $('calDays'),
+    luncPrice: $('luncPrice'), luncCanvas: $('luncCanvas'),
+    inspDot: $('inspDot'), inspStatus: $('inspStatus'), inspClock: $('inspClock'),
+    inspDetails: $('inspDetails'), inspFilters: $('inspFilters'),
+    inspScroll: $('inspScroll'), inspBody: $('inspBody'),
+    inspClear: $('inspClear'), inspToggle: $('inspToggle'), inspReopen: $('inspReopen')
+  };
+
+  const state = {
+    limit: null,
+    activeId: null,
+    generalId: null,
+    newTopicPending: false,
+    topics: [],
+    topicsLoading: false,
+    topicsRefreshTimer: null,
+    modal: null,
+    emojiCategory: 0,
+    attachments: [],
+    dash: {
+      calMonth: new Date(),
+      weatherCity: 'Екатеринбург',
+      pair: 'LUNCUSDT',
+      interval: '1h',
+      refreshMs: 120000,
+      luncTimer: null,
+      candles: [],
+      tasks: {}
+    },
+    settings: {
+      chatFontSize: 15,
+      evaMarker: '●',
+      evaMarkerColor: '#3dff8a',
+      userMarker: '■',
+      userMarkerColor: '#4d8dff',
+      windows: {
+        topics: { texture: 'default', textureData: '', bgColor: '', textColor: '', fontFamily: '', fontSize: '' },
+        chat:   { texture: 'default', textureData: '', bgColor: '', textColor: '', fontFamily: '', fontSize: '' },
+        insp:   { texture: 'default', textureData: '', bgColor: '', textColor: '', fontFamily: '', fontSize: '' },
+        top:    { texture: 'default', textureData: '', bgColor: '', textColor: '', fontFamily: '', fontSize: '' },
+        bottom: { texture: 'default', textureData: '', bgColor: '', textColor: '', fontFamily: '', fontSize: '' }
+      }
+    },
+    busy: false,
+    sending: false,
+    forms: new Map(),         // formID -> pending form object
+    perms: new Map(),         // requestID -> pending permission request
+    freeModels: [],
+    activeModel: null,
+    lastError: null,
+    streamNodes: new Map(),   // assistantMessageID -> {root, md, text}
+    pendingNode: null,
+    eventSource: null,
+    messages: [],
+    insp: {
+      filter: 'all',
+      list: [],
+      byKey: new Map(),
+      toolNames: new Map(),     // tool id -> name
+      meta: {
+        statusText: 'Ожидание', statusKind: 'idle',
+        startedAt: null, finishedAt: null,
+        model: '', agent: '', cost: null, tokens: null
+      }
+    }
+  };
+
+  /* ---------------- API ---------------- */
+  async function api(path, options = {}) {
+    const opts = { ...options };
+    if (opts.body && typeof opts.body !== 'string') {
+      opts.body = JSON.stringify(opts.body);
+      opts.headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    }
+    const res = await fetch('/api' + path, opts);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const j = await res.json();
+        detail = j?.message || j?.error?.message || (typeof j?.error === 'string' ? j.error : '') ||
+          (j?.data?.message || '');
+      } catch (_) {}
+      throw new Error(detail || `HTTP ${res.status}`);
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  function toast(text) {
+    els.toast.textContent = text;
+    els.toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => els.toast.classList.remove('show'), 3200);
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function safeUrl(u) {
+    return /^(https?:|mailto:)/i.test(u.trim()) ? u.trim() : '#';
+  }
+
+  function short(s, n = 120) {
+    s = String(s ?? '').replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  }
+
+  function pretty(v, limit = 6000) {
+    let s;
+    if (v == null || v === '') return '';
+    if (typeof v === 'string') s = v;
+    else {
+      try { s = JSON.stringify(v, null, 2); } catch (_) { s = String(v); }
+    }
+    return s.length > limit ? s.slice(0, limit) + '\n… (обрезано)' : s;
+  }
+
+  function toolContentText(content) {
+    if (!content) return '';
+    if (Array.isArray(content)) {
+      return content.map((c) => (typeof c === 'string' ? c : c.text || pretty(c))).join('\n');
+    }
+    return typeof content === 'string' ? content : pretty(content);
+  }
+
+  function formatTokens(t) {
+    if (!t) return '';
+    const parts = [];
+    if (Number.isFinite(t.input)) parts.push('вх ' + t.input);
+    if (Number.isFinite(t.output)) parts.push('вых ' + t.output);
+    if (t.cache && Number.isFinite(t.cache.read)) parts.push('кэш ' + t.cache.read);
+    return parts.join(' · ');
+  }
+
+  function clockTime() {
+    return new Date().toLocaleTimeString('ru-RU', { hour12: false });
+  }
+
+  /* ---------------- Left sidebar: conversation topics ---------------- */
+  function topicTime(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const d = new Date(ts);
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (d.toDateString() === now.toDateString()) return 'сегодня ' + hm;
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === yest.toDateString()) return 'вчера ' + hm;
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + hm;
+  }
+
+  function topicRowHtml(t, pinned = false) {
+    const title = short(t.title || 'Без названия', 80);
+    let time = topicTime(t.time?.updated || t.time?.created);
+    if (pinned) {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      time = 'сегодня ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    }
+    const active = t.id === state.activeId;
+    const id = escapeHtml(t.id);
+    const actions = pinned ? '' :
+      `<div class="topic-actions">` +
+      `<button class="topic-act" type="button" data-act="rename" data-topic-id="${id}" title="Переименовать тему">✎</button>` +
+      `<button class="topic-act danger" type="button" data-act="delete" data-topic-id="${id}" title="Удалить тему">✕</button>` +
+      `</div>`;
+    const body = pinned
+      ? `<span class="topic-body topic-body-inline"><span class="topic-title">${escapeHtml(title)}</span><span class="topic-meta">${escapeHtml(time)}</span></span>`
+      : `<span class="topic-body"><span class="topic-title">${escapeHtml(title)}</span><span class="topic-meta">${escapeHtml(time)}</span></span>`;
+    return `<div class="side-item${active ? ' active' : ''}${pinned ? ' pinned' : ''}">` +
+      `<button class="side-topic" type="button" data-topic-id="${id}" title="${escapeHtml(title)}">` +
+      `${pinned ? '<span class="topic-pin" title="Закреплённая тема">📌</span>' : '<span class="topic-marker"></span>'}` +
+      body + `</button>` +
+      actions + `</div>`;
+  }
+
+  function renderTopics() {
+    const q = ((els.sideSearch && els.sideSearch.value) || '').trim().toLowerCase();
+    const matches = (t) => !q || String(t.title || '').toLowerCase().includes(q);
+    const pinned = state.topics.find((t) => t.id === state.generalId);
+    const rest = state.topics.filter((t) => t.id !== state.generalId && matches(t));
+    const parts = [];
+    if (pinned && matches(pinned)) parts.push(topicRowHtml(pinned, true));
+    parts.push(...rest.map((t) => topicRowHtml(t)));
+    if (!parts.length) {
+      els.sideList.innerHTML = `<div class="side-empty">${state.topics.length
+        ? 'Темы не найдены' : 'Пока нет тем — создайте новую'}</div>`;
+      return;
+    }
+    els.sideList.innerHTML = parts.join('');
+    updateBottomPanel();
+  }
+
+  function updateBottomPanel() {
+    const active = state.topics.find((t) => t.id === state.activeId);
+    els.bottomTopic.textContent = active ? 'Тема: ' + (active.title || 'Без названия') : 'Тема: новая';
+  }
+
+  async function ensureGeneralTopic() {
+    let id = '';
+    try { id = localStorage.getItem('oc-chat-general-topic') || ''; } catch (_) {}
+    let topic = state.topics.find((t) => t.id === id);
+    if (!topic) {
+      topic = state.topics.find((t) => String(t.title || '').trim().toUpperCase() === 'ОБЩАЯ');
+    }
+    if (!topic) {
+      try {
+        const res = await api('/session', { method: 'POST', body: { title: 'ОБЩАЯ' } });
+        if (res?.data?.id) {
+          topic = res.data;
+          state.topics.unshift(topic);
+        }
+      } catch (err) {
+        toast('Не удалось создать тему «ОБЩАЯ»: ' + err.message);
+        return state.generalId;
+      }
+    }
+    if (topic) {
+      state.generalId = topic.id;
+      try { localStorage.setItem('oc-chat-general-topic', topic.id); } catch (_) {}
+    }
+    return state.generalId;
+  }
+
+  function openDialog({ title, body, okText = 'Сохранить', danger = false, onOk }) {
+    closeDialog();
+    state.modal = { onOk };
+    els.modalTitle.textContent = title;
+    els.modalBody.innerHTML = body;
+    els.modalOk.textContent = okText;
+    els.modalOk.classList.toggle('danger', danger);
+    els.modalBackdrop.hidden = false;
+    const input = els.modalBody.querySelector('input');
+    if (input) { input.focus(); input.select(); }
+    else els.modalOk.focus();
+  }
+
+  function closeDialog() {
+    state.modal = null;
+    els.modalBackdrop.hidden = true;
+    els.modalBody.innerHTML = '';
+  }
+
+  function dialogInput() {
+    return els.modalBody.querySelector('input');
+  }
+
+  function renameTopic(id) {
+    if (id === state.generalId) { toast('Закреплённую тему «ОБЩАЯ» нельзя переименовать'); return; }
+    const topic = state.topics.find((t) => t.id === id);
+    if (!topic) return;
+    openDialog({
+      title: 'Переименовать тему',
+      body: `<input class="modal-input" id="modalTopicTitle" type="text" maxlength="120" value="${escapeHtml(topic.title || 'Без названия')}">`,
+      okText: 'Сохранить',
+      onOk: async () => {
+        const title = dialogInput().value.trim();
+        if (!title) { toast('Название не может быть пустым'); return false; }
+        await api('/session/' + encodeURIComponent(id), { method: 'PATCH', body: { title } });
+        topic.title = title;
+        renderTopics();
+        scheduleTopicsRefresh();
+        toast('Тема переименована');
+        return true;
+      }
+    });
+  }
+
+  function deleteTopic(id) {
+    if (id === state.generalId) { toast('Закреплённую тему «ОБЩАЯ» нельзя удалить'); return; }
+    const topic = state.topics.find((t) => t.id === id);
+    if (!topic) return;
+    if (state.busy && state.activeId === id) {
+      toast('Дождитесь завершения текущего ответа');
+      return;
+    }
+    openDialog({
+      title: 'Удалить тему?',
+      body: `<p class="modal-text">«${escapeHtml(short(topic.title || 'Без названия', 100))}» и все сообщения в ней будут удалены без возможности восстановления.</p>`,
+      okText: 'Удалить',
+      danger: true,
+      onOk: async () => {
+        await api('/session/' + encodeURIComponent(id), { method: 'DELETE' });
+        state.topics = state.topics.filter((t) => t.id !== id);
+        if (state.activeId === id) {
+          state.activeId = null;
+          try { localStorage.setItem('oc-chat-active-topic', ''); } catch (_) {}
+          renderWelcome();
+          insClear({ keepPermissions: true });
+          insSetStatus('Ожидание', 'idle');
+          insRenderMeta();
+        }
+        renderTopics();
+        toast('Тема удалена');
+        return true;
+      }
+    });
+  }
+
+  async function loadTopics() {
+    if (state.topicsLoading) return;
+    state.topicsLoading = true;
+    try {
+      const res = await api('/session?limit=100');
+      const items = res?.data || [];
+      items.sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+      state.topics = items;
+      renderTopics();
+    } catch (_) {
+      if (!state.topics.length) {
+        els.sideList.innerHTML = '<div class="side-empty">Не удалось загрузить темы</div>';
+      }
+    } finally {
+      state.topicsLoading = false;
+    }
+  }
+
+  function scheduleTopicsRefresh() {
+    clearTimeout(state.topicsRefreshTimer);
+    state.topicsRefreshTimer = setTimeout(loadTopics, 400);
+  }
+
+  function resetSessionViewState() {
+    state.forms.clear();
+    state.perms.clear();
+    state.lastError = null;
+    setBusy(false);
+  }
+
+  function selectTopic(id) {
+    if (id === state.activeId && !state.newTopicPending) return;
+    state.newTopicPending = false;
+    state.activeId = id;
+    resetSessionViewState();
+    try { localStorage.setItem('oc-chat-active-topic', id); } catch (_) {}
+    renderTopics();
+    loadMessages(id);
+    syncSessionState(id);
+  }
+
+  function newTopic() {
+    state.newTopicPending = true;
+    state.activeId = null;
+    resetSessionViewState();
+    try { localStorage.setItem('oc-chat-active-topic', ''); } catch (_) {}
+    renderWelcome();
+    insClear({ keepPermissions: true });
+    insSetStatus('Ожидание', 'idle');
+    insRenderMeta();
+    renderTopics();
+    els.input.focus();
+  }
+
+  function sideSetHidden(hidden) {
+    els.app.classList.toggle('sidebar-hidden', hidden);
+    els.bottomTopics.classList.toggle('on', !hidden);
+    els.bottomTopics.classList.toggle('off', hidden);
+    try { localStorage.setItem('oc-chat-sidebar-hidden', hidden ? '1' : '0'); } catch (_) {}
+  }
+
+  /* ---------------- Right inspector ---------------- */
+  function insSetStatus(text, kind = 'idle') {
+    const m = state.insp.meta;
+    m.statusText = text;
+    m.statusKind = kind;
+    if (kind === 'running' && !m.startedAt) m.startedAt = Date.now();
+    if (kind !== 'running') m.finishedAt = Date.now();
+    insRenderMeta();
+  }
+
+  function insSetMeta(patch) {
+    Object.assign(state.insp.meta, patch);
+    insRenderMeta();
+  }
+
+  function insRenderMeta() {
+    const m = state.insp.meta;
+    els.inspStatus.textContent = m.statusText;
+    els.inspStatus.className = 'insp-status' + (m.statusKind === 'running' ? ' running' : m.statusKind === 'error' ? ' error' : '');
+    els.inspDot.className = 'insp-dot' + (m.statusKind === 'running' ? ' running' : m.statusKind === 'error' ? ' error' : '');
+
+    if (m.startedAt) {
+      const end = m.statusKind === 'running' ? Date.now() : (m.finishedAt || Date.now());
+      els.inspClock.textContent = formatDuration(end - m.startedAt);
+    } else {
+      els.inspClock.textContent = '';
+    }
+
+    const bits = [];
+    if (m.model) bits.push(m.model);
+    if (m.agent) bits.push('агент ' + m.agent);
+    const tok = formatTokens(m.tokens);
+    if (tok) bits.push(tok);
+    if (Number.isFinite(m.cost)) bits.push('$' + m.cost.toFixed(4));
+    els.inspDetails.textContent = bits.length ? bits.join(' · ') : 'Мысли, инструменты и события появятся здесь';
+  }
+
+  function insIsNearBottom() {
+    return els.inspScroll.scrollHeight - els.inspScroll.scrollTop - els.inspScroll.clientHeight < 120;
+  }
+
+  function insScrollBottom(force = false) {
+    if (force || insIsNearBottom()) els.inspScroll.scrollTop = els.inspScroll.scrollHeight;
+  }
+
+  function insSummaryHtml(e) {
+    return `<span class="insp-ico">${escapeHtml(e.icon)}</span>` +
+      `<span class="insp-sum"><span class="insp-title">${escapeHtml(e.title)}</span>` +
+      `<span class="insp-preview">${escapeHtml(short(e.preview, 110))}</span></span>` +
+      (e.tag ? `<span class="insp-tag ${escapeHtml(e.tagClass || '')}">${escapeHtml(e.tag)}</span>` : '') +
+      `<span class="insp-time">${escapeHtml(e.time)}</span>`;
+  }
+
+  function insContentHtml(e) {
+    if (e.html) return e.content;
+    return e.content ? `<pre class="insp-pre">${escapeHtml(e.content)}</pre>` : '';
+  }
+
+  function insEnsureVisible(e) {
+    const visible = state.insp.filter === 'all' || state.insp.filter === e.category;
+    e.el.dataset.hidden = visible ? '0' : '1';
+  }
+
+  function insAdd(o) {
+    const key = o.key || ('evt-' + Date.now() + '-' + Math.random());
+    const existing = state.insp.byKey.get(key);
+    const entry = existing || {
+      key, category: o.category || 'service', time: clockTime(), el: null, summary: null, body: null
+    };
+    entry.icon = o.icon ?? (entry.icon || '•');
+    entry.title = o.title ?? (entry.title || 'Событие');
+    entry.tag = o.tag !== undefined ? o.tag : (entry.tag || '');
+    entry.tagClass = o.tagClass !== undefined ? o.tagClass : (entry.tagClass || '');
+    entry.preview = o.preview !== undefined ? o.preview : (entry.preview || '');
+    entry.content = o.content !== undefined ? o.content : (entry.content || '');
+    entry.html = o.html !== undefined ? o.html : (entry.html || false);
+    if (o.open !== undefined) entry.open = o.open;
+
+    const nearBottom = insIsNearBottom();
+    if (!existing) {
+      const details = document.createElement('details');
+      details.className = 'insp-entry insp-' + entry.category;
+      details.dataset.key = key;
+      if (entry.open) details.open = true;
+      const summary = document.createElement('summary');
+      const body = document.createElement('div');
+      body.className = 'insp-content';
+      details.append(summary, body);
+      entry.el = details;
+      entry.summary = summary;
+      entry.body = body;
+      els.inspBody.querySelector('.insp-empty')?.remove();
+      els.inspBody.appendChild(details);
+      state.insp.list.push(entry);
+      state.insp.byKey.set(key, entry);
+      insEnsureVisible(entry);
+    }
+    entry.summary.innerHTML = insSummaryHtml(entry);
+    entry.body.innerHTML = insContentHtml(entry);
+    if (entry.open) entry.el.open = true;
+
+    // Bound journal size, never evict pending permission entries
+    if (state.insp.list.length > 260) {
+      const idx = state.insp.list.findIndex((x) => !x.el.dataset.permId);
+      if (idx !== -1) {
+        const drop = state.insp.list.splice(idx, 1)[0];
+        drop.el.remove();
+        state.insp.byKey.delete(drop.key);
+      }
+    }
+    insScrollBottom(nearBottom);
+    return entry;
+  }
+
+  function insClear(opts = {}) {
+    const keep = opts.keepPermissions !== false;
+    const only = opts.only ? new Set(opts.only) : null;
+    state.insp.list = state.insp.list.filter((e) => {
+      if (only && !only.has(e.category)) return true;
+      if (keep && e.el.dataset.permId) return true;
+      e.el.remove();
+      state.insp.byKey.delete(e.key);
+      return false;
+    });
+    if (!state.insp.list.length) {
+      els.inspBody.innerHTML = '<div class="insp-empty">Здесь появятся размышления, вызовы инструментов и служебные события</div>';
+    }
+  }
+
+  function insApplyFilter(filter) {
+    state.insp.filter = filter;
+    for (const chip of els.inspFilters.querySelectorAll('.insp-chip')) {
+      chip.classList.toggle('active', chip.dataset.filter === filter);
+    }
+    for (const entry of state.insp.list) insEnsureVisible(entry);
+    try { localStorage.setItem('oc-chat-insp-filter', filter); } catch (_) {}
+  }
+
+  function insSetHidden(hidden) {
+    els.app.classList.toggle('inspector-hidden', hidden);
+    els.bottomInspector.classList.toggle('on', !hidden);
+    els.bottomInspector.classList.toggle('off', hidden);
+    try { localStorage.setItem('oc-chat-insp-hidden', hidden ? '1' : '0'); } catch (_) {}
+  }
+
+  function dashSetHidden(hidden) {
+    els.dashboardPanel.classList.toggle('hidden', hidden);
+    els.bottomDash.classList.toggle('on', !hidden);
+    els.bottomDash.classList.toggle('off', hidden);
+    try { localStorage.setItem('oc-chat-dash-hidden', hidden ? '1' : '0'); } catch (_) {}
+    if (!hidden) setTimeout(drawLuncChart, 0);
+  }
+
+  function topSetHidden(hidden) {
+    els.limitBar.classList.toggle('hidden', hidden);
+    els.bottomTop.classList.toggle('on', !hidden);
+    els.bottomTop.classList.toggle('off', hidden);
+    try { localStorage.setItem('oc-chat-top-hidden', hidden ? '1' : '0'); } catch (_) {}
+  }
+
+  function insService(o) {
+    return insAdd({ category: 'service', icon: '⚙', ...o });
+  }
+
+  function insReasoning(mid, ordinal, text, done) {
+    const key = `reason-${mid || '?'}-${ordinal ?? 0}`;
+    const body = pretty(text, 12000);
+    insAdd({
+      key, category: 'reasoning', icon: '💭', title: 'Размышление',
+      tag: done ? 'готово' : 'печатает', tagClass: done ? '' : 'running',
+      preview: short(body, 110), content: body,
+      open: false
+    });
+  }
+
+  function insToolEvent(type, d) {
+    const id = d.id || '?';
+    const key = 'tool-' + id;
+    const mid = d.assistantMessageID;
+    if (type === 'session.tool.input.started') {
+      state.insp.toolNames.set(id, d.name || 'инструмент');
+      insAdd({
+        key, category: 'tool', icon: '🔧', title: d.name || 'инструмент',
+        tag: 'вызов', tagClass: 'running', preview: '', content: '',
+        contentKey: 'input-' + (mid || '') + '-' + id
+      });
+      return;
+    }
+    const name = state.insp.toolNames.get(id) || 'инструмент';
+    if (type === 'session.tool.input.delta') {
+      const e = state.insp.byKey.get(key);
+      if (e) {
+        e.content = short(e.content + (d.delta || ''), 6000);
+        insAdd({ key, preview: short(e.content, 110), content: short(e.content, 6000), tag: 'вызов', tagClass: 'running' });
+      }
+      return;
+    }
+    if (type === 'session.tool.input.ended') {
+      insAdd({ key, title: name, preview: short(d.text, 110), content: short(d.text, 6000), tag: 'вызов', tagClass: 'running' });
+      return;
+    }
+    if (type === 'session.tool.called') {
+      const input = pretty(d.input, 4000);
+      insAdd({
+        key, title: name, tag: d.executed === false ? 'готово' : 'выполняется',
+        tagClass: d.executed === false ? '' : 'running',
+        preview: short(input, 110), content: input
+      });
+      return;
+    }
+    if (type === 'session.tool.progress') {
+      const meta = pretty(d.metadata, 1500);
+      insAdd({ key, title: name, tag: 'выполняется', tagClass: 'running', preview: short(meta, 110), content: meta });
+      return;
+    }
+    if (type === 'session.tool.success') {
+      const out = toolContentText(d.content);
+      const meta = d.metadata ? '\n\nМетаданные:\n' + pretty(d.metadata, 1500) : '';
+      insAdd({ key, title: name, tag: 'готово', tagClass: 'ok', preview: short(out, 110), content: short(out + meta, 8000) });
+      return;
+    }
+    if (type === 'session.tool.failed') {
+      const err = pretty(d.error, 2000);
+      const out = toolContentText(d.content);
+      const text = 'Ошибка: ' + err + (out ? '\n\n' + out : '');
+      insAdd({ key, title: name, tag: 'ошибка', tagClass: 'error', preview: short(text, 110), content: short(text, 8000) });
+    }
+  }
+
+  function insPermission(data, active) {
+    const key = 'perm-' + data.id;
+    const resText = (data.resources || []).join('\n') || data.message || '';
+    const buttons = active ? `<div class="insp-perm-actions">
+        <button class="insp-perm-btn primary" type="button" title="Разрешить один раз" data-perm-decision="once" data-perm-id="${escapeHtml(data.id)}" data-session-id="${escapeHtml(data.sessionID)}">Разрешить</button>
+        <button class="insp-perm-btn" type="button" title="Разрешить всегда" data-perm-decision="always" data-perm-id="${escapeHtml(data.id)}" data-session-id="${escapeHtml(data.sessionID)}">Всегда</button>
+        <button class="insp-perm-btn danger" type="button" title="Отклонить запрос" data-perm-decision="reject" data-perm-id="${escapeHtml(data.id)}" data-session-id="${escapeHtml(data.sessionID)}">Отклонить</button>
+      </div>` : '';
+    const entry = insAdd({
+      key, category: 'service', icon: '🔐',
+      title: 'Разрешение: ' + (data.action || 'запрос'),
+      tag: active ? 'ожидание' : 'ответ', tagClass: active ? 'running' : '',
+      preview: short(resText, 110),
+      content: `<div class="insp-perm-res">${escapeHtml(short(resText, 1200))}</div>${buttons}`,
+      html: true, open: active
+    });
+    entry.el.dataset.permId = data.id;
+  }
+
+  /* ---------------- Markdown ---------------- */
+  function renderMarkdown(src) {
+    if (!src) return '';
+    const placeholders = [];
+    const stash = (html) => {
+      placeholders.push(html);
+      return `\u0000P${placeholders.length - 1}\u0000`;
+    };
+
+    let text = String(src).replace(/\r\n/g, '\n');
+    // Fenced code blocks
+    text = text.replace(/```([a-zA-Z0-9_+#.-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      return stash(
+        `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span>` +
+        `<button class="copy-code" type="button" title="Скопировать код">Копировать</button></div>` +
+        `<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`
+      );
+    });
+    // Inline code
+    text = text.replace(/`([^`\n]+)`/g, (_, code) =>
+      stash(`<code>${escapeHtml(code)}</code>`));
+
+    text = escapeHtml(text);
+
+    // Inline formatting
+    text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
+      `<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener">${label}</a>`);
+    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+
+    const lines = text.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      if (/^\u0000P\d+\u0000$/.test(line.trim())) { out.push(line.trim()); i++; continue; }
+      if (/^---+$/.test(line.trim())) { out.push('<hr>'); i++; continue; }
+      const h = line.match(/^(#{1,3})\s+(.*)$/);
+      if (h) { out.push(`<h${h[1].length}>${h[2]}</h${h[1].length}>`); i++; continue; }
+      if (/^&gt;\s?/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^&gt;\s?/.test(lines[i])) {
+          buf.push(lines[i].replace(/^&gt;\s?/, '')); i++;
+        }
+        out.push(`<blockquote>${buf.join('<br>')}</blockquote>`);
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          buf.push(`<li>${lines[i].replace(/^\s*[-*+]\s+/, '')}</li>`); i++;
+        }
+        out.push(`<ul>${buf.join('')}</ul>`);
+        continue;
+      }
+      if (/^\s*\d+[.)]\s+/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          buf.push(`<li>${lines[i].replace(/^\s*\d+[.)]\s+/, '')}</li>`); i++;
+        }
+        out.push(`<ol>${buf.join('')}</ol>`);
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && lines[i].trim() &&
+             !/^#{1,3}\s/.test(lines[i]) && !/^\s*[-*+]\s+/.test(lines[i]) &&
+             !/^\s*\d+[.)]\s+/.test(lines[i]) && !/^&gt;\s?/.test(lines[i]) &&
+             !/^\u0000P\d+\u0000$/.test(lines[i].trim())) {
+        para.push(lines[i]); i++;
+      }
+      if (para.length) out.push(`<p>${para.join('<br>')}</p>`);
+      else i++;
+    }
+
+    let html = out.join('');
+    html = html.replace(/\u0000P(\d+)\u0000/g, (_, n) => placeholders[Number(n)]);
+    return html;
+  }
+
+  /* ---------------- Messages rendering (chat = text only) ---------------- */
+  function isNearBottom() {
+    const el = els.chatZoneAssistant;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+  }
+  function scrollBottom(force = false) {
+    if (force || isNearBottom()) {
+      for (const z of [els.chatZoneAssistant, els.chatZoneUser]) z.scrollTop = z.scrollHeight;
+    }
+  }
+
+  function welcomeHtml() {
+    const suggestions = [
+      ['✨', 'Что ты умеешь?', 'Расскажи коротко, что ты умеешь делать на этом компьютере'],
+      ['📁', 'Разобраться в проекте', 'Посмотри, какие файлы и проекты есть в домашней папке'],
+      ['💻', 'Помочь с кодом', 'Напиши полезный скрипт на Python с пояснениями'],
+      ['🔧', 'Проверить систему', 'Какие команды помогут проверить состояние Linux Mint?']
+    ];
+    return `<div class="welcome">
+      <div class="welcome-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
+      <h1>Привет, я <span>AI WorkStation</span></h1>
+      <p>ИИ-агент на этом компьютере: помогу с кодом, файлами и задачами</p>
+      <div class="suggestions">${suggestions.map(([emoji, title, prompt]) =>
+        `<button class="suggestion" type="button" data-prompt="${escapeHtml(prompt)}">
+          <div class="s-title"><span class="s-emoji">${emoji}</span>${escapeHtml(title)}</div>
+          <div class="s-desc">${escapeHtml(short(prompt, 70))}</div>
+        </button>`).join('')}</div>
+    </div>`;
+  }
+
+  function renderWelcome() {
+    els.chatZoneAssistant.innerHTML = welcomeHtml();
+    els.chatZoneUser.innerHTML = '';
+  }
+
+  function clearPending() {
+    if (state.pendingNode && state.pendingNode !== els.typingIndicator) state.pendingNode.remove();
+    state.pendingNode = null;
+    if (els.typingIndicator) els.typingIndicator.hidden = true;
+  }
+
+  function createAssistantNode(mid) {
+    clearPending();
+    const root = document.createElement('div');
+    root.className = 'msg assistant';
+    root.dataset.mid = mid || '';
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+      <div class="msg-body"><div class="md"></div></div>`;
+    els.chatZoneAssistant.appendChild(root);
+    const node = {
+      root,
+      md: root.querySelector('.md'),
+      text: ''
+    };
+    if (mid) state.streamNodes.set(mid, node);
+    scrollBottom();
+    return node;
+  }
+
+  function showTyping() {
+    if (state.pendingNode || state.streamNodes.size) return;
+    clearPending();
+    els.typingIndicator.hidden = false;
+    state.pendingNode = els.typingIndicator;
+  }
+
+  function addUserBubble(text, attachments = []) {
+    const att = attachments.length
+      ? `<div class="bubble-att">${attachments.map((a) => `<span>📎 ${escapeHtml(a.name)}</span>`).join('')}</div>`
+      : '';
+    const root = document.createElement('div');
+    root.className = 'msg user';
+    root.innerHTML = `<div class="avatar-sm user"><img src="/icon-user.svg" alt="Вы"></div>` +
+      `<div class="msg-body"><div class="bubble">${escapeHtml(text)}${att}</div></div>`;
+    els.chatZoneUser.appendChild(root);
+    scrollBottom(true);
+  }
+
+  function appendDelta(mid, delta) {
+    let node = state.streamNodes.get(mid);
+    if (!node && !String(delta || '').trim()) return;
+    if (!node) node = createAssistantNode(mid);
+    node.text += delta;
+    node.md.innerHTML = renderMarkdown(node.text);
+    state._busySince = Date.now();
+    scrollBottom();
+  }
+
+  function populateInspectorFromParts(m) {
+    const parts = m.content || [];
+    let reasoningIdx = 0;
+    for (const p of parts) {
+      if (p.type === 'reasoning') {
+        insReasoning(m.id, reasoningIdx++, p.text || '', true);
+      } else if (p.type === 'tool') {
+        const st = p.state || {};
+        const name = p.name || p.tool || 'инструмент';
+        const input = pretty(st.input ?? p.input, 4000);
+        const out = toolContentText(st.content || st.output);
+        const err = st.error ? pretty(st.error, 2000) : '';
+        const status = st.status || 'completed';
+        const failed = status === 'error' || !!err;
+        const content = [input && 'Вход:\n' + input, out && 'Выход:\n' + out, err && 'Ошибка: ' + err]
+          .filter(Boolean).join('\n\n');
+        insAdd({
+          key: 'tool-' + (p.id || `${m.id}-${name}`),
+          category: 'tool', icon: '🔧', title: name,
+          tag: failed ? 'ошибка' : 'готово', tagClass: failed ? 'error' : 'ok',
+          preview: short(input || out, 110), content: short(content, 8000)
+        });
+      }
+    }
+  }
+
+  function renderMessages(items) {
+    state.streamNodes.clear();
+    clearPending();
+    insClear({ keepPermissions: true, only: ['reasoning', 'tool'] });
+    if (!items.length && !state.lastError && !state.forms.size && !state.perms.size) {
+      renderWelcome();
+      return;
+    }
+    els.chatZoneAssistant.innerHTML = '';
+    els.chatZoneUser.innerHTML = '';
+    let rendered = 0;
+    for (const m of items) {
+      if (m.type === 'user') {
+        const text = m.text || '';
+        if (!text.trim()) continue;
+        addUserBubble(text);
+        rendered++;
+      } else if (m.type === 'assistant') {
+        const text = (m.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('\n\n');
+        populateInspectorFromParts(m);
+        if (!text.trim()) continue;
+        const root = document.createElement('div');
+        root.className = 'msg assistant';
+        root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+          <div class="msg-body"><div class="md">${renderMarkdown(text)}</div></div>`;
+        els.chatZoneAssistant.appendChild(root);
+        rendered++;
+      }
+    }
+    if (!rendered && !state.lastError && !state.forms.size && !state.perms.size) {
+      els.chatZoneAssistant.innerHTML = '<div class="chat-empty-note">Текстовых сообщений пока нет — подробности в панели «Ход работы» справа</div>';
+    }
+    renderPendingInteractions();
+    scrollBottom(true);
+  }
+
+  async function loadMessages(sessionId) {
+    try {
+      // Забираем последние сообщения (desc), затем разворачиваем в хронологический порядок:
+      // при order=asc&limit=100 после 100-го сообщения новые ответы перестают попадать в выборку.
+      const res = await api(`/session/${encodeURIComponent(sessionId)}/message?limit=100&order=desc`);
+      const items = (res.data || []).slice().reverse();
+      if (state.activeId === sessionId) renderMessages(items);
+    } catch (err) {
+      toast('Не удалось загрузить сообщения: ' + err.message);
+    }
+  }
+
+  function syncSendButton() {
+    const hasText = !!els.input.value.trim() || state.attachments.length > 0;
+    els.sendBtn.classList.toggle('has-text', hasText);
+    els.sendBtn.disabled = state.sending || !hasText;
+    if (els.stopBtn) els.stopBtn.hidden = !state.busy;
+    if (els.stopLabel) els.stopLabel.hidden = !state.busy;
+  }
+
+  function setBusy(busy) {
+    state.busy = busy;
+    state._busySince = busy ? (state._busySince || Date.now()) : 0;
+    syncSendButton();
+    if (!busy) clearPending();
+  }
+
+  function capitalizeInput() {
+    const el = els.input;
+    const v = el.value;
+    const m = v.match(/^(\s*)(\S)/);
+    if (!m) return;
+    const idx = m[1].length;
+    const up = m[2].toUpperCase();
+    if (up === m[2]) return;
+    const start = el.selectionStart, end = el.selectionEnd;
+    el.value = v.slice(0, idx) + up + v.slice(idx + 1);
+    if (start != null) {
+      el.setSelectionRange(start >= idx ? Math.max(start, idx + 1) : start,
+                           end >= idx ? Math.max(end, idx + 1) : end);
+    }
+  }
+
+  /* ---------------- Send ---------------- */
+  async function sendMessage() {
+    capitalizeInput();
+    const text = els.input.value.trim();
+    const files = state.attachments.slice();
+    if ((!text && !files.length) || state.sending) return;
+    const wasBusy = state.busy;
+    els.input.value = '';
+    els.input.style.height = 'auto';
+    state.attachments = [];
+    renderAttachments();
+    clearLastError();
+    document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+    if (!els.choiceBox.hidden) {
+      els.choiceBox.hidden = true;
+      try { localStorage.setItem('oc-chat-pending-choice', 'done'); localStorage.setItem('oc-chat-demo-choice', 'done4'); } catch (_) {}
+    }
+    addUserBubble(text, files);
+    if (!wasBusy) showTyping();
+    setBusy(true);
+    insSetStatus('Работает', 'running');
+    state.sending = true;
+    syncSendButton();
+
+    try {
+      if (!state.activeId && !state.newTopicPending) {
+        await ensureGeneralTopic();
+        if (state.generalId) {
+          state.activeId = state.generalId;
+          try { localStorage.setItem('oc-chat-active-topic', state.activeId); } catch (_) {}
+          renderTopics();
+          insService({ title: 'Тема «ОБЩАЯ»', preview: 'Общение продолжено в закреплённой теме', tag: 'общая' });
+        }
+      }
+      if (!state.activeId) {
+        state.newTopicPending = false;
+        const title = short(text ? text.split('\n')[0] : ('Файл: ' + (files[0]?.name || '')), 46);
+        const res = await api('/session', { method: 'POST', body: { title } });
+        state.activeId = res.data.id;
+        try { localStorage.setItem('oc-chat-active-topic', state.activeId); } catch (_) {}
+        if (res.data) state.topics.unshift(res.data);
+        renderTopics();
+        scheduleTopicsRefresh();
+        insService({ title: 'Сессия создана', preview: title, tag: 'новая' });
+      }
+      await api(`/session/${encodeURIComponent(state.activeId)}/prompt`, {
+        method: 'POST',
+        body: files.length
+          ? { text, files: files.map((f) => ({ uri: f.dataUrl, name: f.name })) }
+          : { text }
+      });
+    } catch (err) {
+      clearPending();
+      if (!wasBusy) setBusy(false);
+      insSetStatus('Ошибка', 'error');
+      insService({ title: 'Ошибка отправки', preview: err.message, tag: 'ошибка', tagClass: 'error', content: err.message });
+      showErrorCard({ title: 'Ошибка отправки', text: err.message, quota: /limit|quota|429/i.test(err.message) }, true);
+      toast('Ошибка отправки: ' + err.message);
+    } finally {
+      state.sending = false;
+      syncSendButton();
+    }
+  }
+
+  /* ---------------- Forms, permissions & errors in chat ---------------- */
+  function formatError(err) {
+    let msg = '';
+    let type = '';
+    if (typeof err === 'string') msg = err;
+    else if (err && typeof err === 'object') {
+      type = String(err.type || err.name || '');
+      msg = err.message || err.data?.message || '';
+      if (!msg && err.response?.body) {
+        try { msg = JSON.parse(err.response.body)?.message || err.response.body; } catch (_) { msg = String(err.response.body); }
+      }
+      if (!msg) msg = pretty(err, 1500);
+    } else {
+      msg = String(err || 'Неизвестная ошибка');
+    }
+    if (type === 'aborted' || /Step interrupted|The user dismissed this question/i.test(msg)) {
+      return { aborted: true, quota: false, title: 'Выполнение остановлено', text: '' };
+    }
+    const quota = /QuotaExceeded|Free usage limit reached|usage limit/i.test(type + ' ' + msg);
+    if (quota) {
+      return {
+        quota: true,
+        title: 'Бесплатный лимит модели временно исчерпан',
+        text: 'OpenCode сообщает: «Free usage limit reached».\n\nЧто можно сделать:\n' +
+          '1. Переключиться на другую бесплатную модель (кнопки ниже) и повторить запрос.\n' +
+          '2. Подождать восстановления лимита.\n' +
+          '3. Оформить подписку OpenCode Go на https://opencode.ai/go'
+      };
+    }
+    return { quota: false, title: 'Ошибка выполнения', text: msg };
+  }
+
+  function saveErrorForSession(sessionId, errInfo) {
+    try {
+      if (errInfo) sessionStorage.setItem('oc-chat-err-' + sessionId, JSON.stringify(errInfo));
+      else sessionStorage.removeItem('oc-chat-err-' + sessionId);
+    } catch (_) {}
+    if (sessionId === state.activeId) state.lastError = errInfo;
+  }
+
+  function clearLastError() {
+    if (state.activeId) saveErrorForSession(state.activeId, null);
+    state.lastError = null;
+  }
+
+  function showErrorCard(errInfo, persist) {
+    if (!errInfo) return;
+    if (persist && state.activeId) saveErrorForSession(state.activeId, errInfo);
+    document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+    const modelBtns = errInfo.quota && state.freeModels.length
+      ? `<div class="model-switch-row">` + state.freeModels.slice(0, 6).map((m) =>
+          `<button type="button" class="model-switch-btn" data-model-switch="${escapeHtml(m.id)}" title="Переключить модель">Модель: ${escapeHtml(m.id)}</button>`
+        ).join('') + `</div>` +
+        `<div class="q-settled">После смены модели отправьте сообщение ещё раз.</div>`
+      : '';
+    const root = document.createElement('div');
+    root.className = 'msg assistant';
+    root.dataset.errorCard = '1';
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+      <div class="msg-body"><div class="chat-error-card">
+        <div class="chat-error-title">${escapeHtml(errInfo.title)}</div>
+        <div class="chat-error-text">${escapeHtml(errInfo.text)}</div>
+        ${modelBtns}
+      </div></div>`;
+    const firstInteractive = els.chatZoneAssistant.querySelector('.form-card-row, .perm-card-row');
+    if (firstInteractive) els.chatZoneAssistant.insertBefore(root, firstInteractive);
+    else els.chatZoneAssistant.appendChild(root);
+    scrollBottom(true);
+  }
+
+  async function loadFreeModels() {
+    try {
+      const res = await api('/model');
+      const items = res?.data || [];
+      const free = items.filter((m) => {
+        if (m.providerID !== 'opencode') return false;
+        const costs = Array.isArray(m.cost) ? m.cost : [];
+        return costs.some((c) => c.input === 0 && c.output === 0);
+      });
+      const pref = ['deepseek-v4.1-flash-free', 'mimo-v2.6-flash-free', 'nemotron-3.5-lightning-free',
+        'hy4-flash-free', 'flint-v1.1-free', 'iceman-free', 'muse-ember-1.1-free', 'nemotron-3.5-super-vl-free'];
+      free.sort((a, b) => {
+        const ia = pref.indexOf(a.id), ib = pref.indexOf(b.id);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+      state.freeModels = free.map((m) => ({
+        id: m.id, providerID: m.providerID, name: m.name || m.id,
+        context: m.limit?.context, output: m.limit?.output
+      }));
+      renderLimit();
+    } catch (_) {}
+  }
+
+  function renderFormFieldHtml(formId, f) {
+    const key = escapeHtml(f.key);
+    const title = f.title ? `<div class="q-title">${escapeHtml(f.title)}</div>` : '';
+    const desc = f.description && f.description !== f.title
+      ? `<div class="q-desc">${escapeHtml(f.description)}</div>` : '';
+    let control = '';
+    const opts = Array.isArray(f.options) ? f.options : [];
+    if (f.type === 'string' && opts.length) {
+      const defVal = typeof f.default === 'string' ? f.default : opts[0].value;
+      const group = `fq-${formId}-${f.key}`;
+      control = `<div class="q-opts">` + opts.map((o, i) => {
+        const checked = (o.value === defVal || (!defVal && i === 0)) ? ' checked' : '';
+        return `<label class="q-opt"><input type="radio" name="${escapeHtml(group)}" data-fkey="${key}" value="${escapeHtml(o.value)}"${checked}>` +
+          `<span>${escapeHtml(o.label || o.value)}${o.description ? `<small>${escapeHtml(o.description)}</small>` : ''}</span></label>`;
+      }).join('') + `</div>`;
+      if (f.custom) {
+        control += `<input type="text" class="q-input q-custom" data-fkey="${key}" data-custom="1" placeholder="Свой вариант (необязательно)">`;
+      }
+    } else if (f.type === 'multiselect') {
+      const defs = Array.isArray(f.default) ? f.default : [];
+      control = `<div class="q-opts">` + opts.map((o) => {
+        const checked = defs.includes(o.value) ? ' checked' : '';
+        return `<label class="q-opt"><input type="checkbox" data-fkey="${key}" value="${escapeHtml(o.value)}"${checked}>` +
+          `<span>${escapeHtml(o.label || o.value)}</span></label>`;
+      }).join('') + `</div>`;
+      if (f.custom) {
+        control += `<input type="text" class="q-input q-custom" data-fkey="${key}" data-custom="1" placeholder="Дополнительные варианты через запятую">`;
+      }
+    } else if (f.type === 'boolean') {
+      control = `<select class="q-input" data-fkey="${key}">` +
+        `<option value="true"${f.default === true ? ' selected' : ''}>Да</option>` +
+        `<option value="false"${f.default === false ? ' selected' : ''}>Нет</option></select>`;
+    } else if (f.type === 'number' || f.type === 'integer') {
+      const def = f.default !== undefined && f.default !== null ? ` value="${escapeHtml(String(f.default))}"` : '';
+      control = `<input type="number" class="q-input" data-fkey="${key}"${def} placeholder="${escapeHtml(f.placeholder || '')}">`;
+    } else if (f.type === 'external' && f.url) {
+      control = `<div class="q-desc"><a href="${escapeHtml(safeUrl(f.url))}" target="_blank" rel="noopener">${escapeHtml(f.url)}</a></div>`;
+    } else {
+      const def = f.default !== undefined && f.default !== null ? escapeHtml(String(f.default)) : '';
+      control = `<input type="text" class="q-input" data-fkey="${key}" value="${def}" placeholder="${escapeHtml(f.placeholder || '')}">`;
+    }
+    return `<div class="q-field">${title}${desc}${control}</div>`;
+  }
+
+  function upsertFormCard(form) {
+    if (!form || !form.id || !form.sessionID) return;
+    if (form.state && form.state.status && form.state.status !== 'pending') return;
+    state.forms.set(form.id, form);
+    if (document.getElementById('form-card-' + form.id)) return;
+    els.chatZoneAssistant.querySelector('.chat-empty-note')?.remove();
+    const fields = (form.fields || []).filter((f) => !f.hidden);
+    const html = fields.map((f) => renderFormFieldHtml(form.id, f)).join('');
+    const root = document.createElement('div');
+    root.className = 'msg assistant form-card-row';
+    root.id = 'form-card-' + form.id;
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+      <div class="msg-body"><div class="form-card" data-form-id="${escapeHtml(form.id)}" data-session-id="${escapeHtml(form.sessionID)}">
+        <div class="form-card-title">❓ ${escapeHtml(form.title && form.title !== 'Questions' ? form.title : 'AI WorkStation задаёт вопрос — выберите ответ')}</div>
+        ${html}
+        <div class="q-actions">
+          <button class="q-btn primary" type="button" title="Отправить ответ" data-form-submit="${escapeHtml(form.id)}" data-session-id="${escapeHtml(form.sessionID)}">Отправить ответ</button>
+          <button class="q-btn danger" type="button" title="Отменить вопрос" data-form-cancel="${escapeHtml(form.id)}" data-session-id="${escapeHtml(form.sessionID)}">Отменить вопрос</button>
+        </div>
+      </div></div>`;
+    els.chatZoneAssistant.appendChild(root);
+    clearPending();
+    scrollBottom(true);
+  }
+
+  function removeFormCard(formId) {
+    if (!formId) return;
+    state.forms.delete(formId);
+    const el = document.getElementById('form-card-' + formId);
+    if (el) el.remove();
+  }
+
+  function upsertPermCard(p) {
+    if (!p || !p.id || !p.sessionID) return;
+    state.perms.set(p.id, p);
+    if (document.getElementById('perm-card-' + p.id)) return;
+    const resText = (p.resources || []).join('\n') || p.message || '';
+    const root = document.createElement('div');
+    root.className = 'msg assistant perm-card-row';
+    root.id = 'perm-card-' + p.id;
+    root.innerHTML = `<div class="avatar-sm assistant"><img src="/icon.svg" alt="AI WorkStation"></div>
+      <div class="msg-body"><div class="form-card" data-perm-id-card="${escapeHtml(p.id)}">
+        <div class="perm-card-title">🔐 Еве нужно разрешение: ${escapeHtml(p.action || 'действие')}</div>
+        <div class="q-desc" style="white-space:pre-wrap">${escapeHtml(short(resText, 600))}</div>
+        <div class="q-actions">
+          <button class="q-btn primary" type="button" title="Разрешить один раз" data-perm-decision="once" data-perm-id="${escapeHtml(p.id)}" data-session-id="${escapeHtml(p.sessionID)}">Разрешить</button>
+          <button class="q-btn" type="button" title="Разрешить всегда" data-perm-decision="always" data-perm-id="${escapeHtml(p.id)}" data-session-id="${escapeHtml(p.sessionID)}">Всегда</button>
+          <button class="q-btn danger" type="button" title="Отклонить запрос" data-perm-decision="reject" data-perm-id="${escapeHtml(p.id)}" data-session-id="${escapeHtml(p.sessionID)}">Отклонить</button>
+        </div>
+      </div></div>`;
+    els.chatZoneAssistant.appendChild(root);
+    clearPending();
+    scrollBottom(true);
+  }
+
+  function removePermCard(requestId) {
+    if (!requestId) return;
+    state.perms.delete(requestId);
+    const el = document.getElementById('perm-card-' + requestId);
+    if (el) el.remove();
+  }
+
+  function renderPendingInteractions() {
+    if (state.lastError) showErrorCard(state.lastError, false);
+    for (const f of state.forms.values()) upsertFormCard(f);
+    for (const p of state.perms.values()) upsertPermCard(p);
+    if (state.forms.size || state.perms.size) clearPending();
+  }
+
+  async function submitFormAnswer(formId, sessionId, btn) {
+    const form = state.forms.get(formId);
+    const card = document.getElementById('form-card-' + formId);
+    if (!card) return;
+    const allInputs = Array.from(card.querySelectorAll('[data-fkey]'));
+    const answer = {};
+    if (form && Array.isArray(form.fields)) {
+      for (const f of form.fields) {
+        if (f.hidden || f.type === 'external') continue;
+        const elsForKey = allInputs.filter((el) => el.dataset.fkey === f.key);
+        const customEl = elsForKey.find((el) => el.dataset.custom === '1');
+        const customVal = customEl ? customEl.value.trim() : '';
+        let val;
+        if (f.type === 'multiselect') {
+          val = elsForKey.filter((el) => el.type === 'checkbox' && el.checked).map((el) => el.value);
+          if (customVal) val = val.concat(customVal.split(',').map((s) => s.trim()).filter(Boolean));
+        } else if (f.type === 'boolean') {
+          const sel = elsForKey[0];
+          val = sel ? sel.value === 'true' : false;
+        } else if (f.type === 'number' || f.type === 'integer') {
+          const raw = customVal || (elsForKey[0] ? elsForKey[0].value.trim() : '');
+          if (raw === '') continue;
+          val = Number(raw);
+        } else if (f.type === 'string' && Array.isArray(f.options) && f.options.length) {
+          const checked = elsForKey.find((el) => el.type === 'radio' && el.checked);
+          val = customVal || (checked ? checked.value : '');
+        } else {
+          val = customVal || (elsForKey[0] ? elsForKey[0].value.trim() : '');
+        }
+        const empty = val === '' || (Array.isArray(val) && !val.length);
+        if (empty) {
+          if (f.required !== false && f.type !== 'external') {
+            toast('Заполните поле: ' + (f.title || f.key));
+            return;
+          }
+          continue;
+        }
+        answer[f.key] = val;
+      }
+    }
+    const box = card.querySelector('.form-card') || card;
+    box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      await api(`/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}/reply`, {
+        method: 'POST', body: { answer }
+      });
+      removeFormCard(formId);
+      setBusy(true);
+      insSetStatus('Работает', 'running');
+      insService({ title: 'Ответ на вопрос отправлен', preview: short(pretty(answer, 200), 110), tag: 'ответ', tagClass: 'ok' });
+      showTyping();
+    } catch (err) {
+      if (/404|409|not found|already/i.test(err.message)) {
+        removeFormCard(formId);
+        setTimeout(() => syncSessionState(sessionId), 500);
+      } else {
+        toast('Не удалось отправить ответ: ' + err.message);
+        box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      }
+    }
+  }
+
+  async function cancelFormAnswer(formId, sessionId) {
+    try {
+      await api(`/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}`, { method: 'DELETE' });
+      removeFormCard(formId);
+      toast('Вопрос отменён');
+      insService({ title: 'Форма отменена пользователем', preview: formId, tag: 'отмена' });
+      setTimeout(() => syncSessionState(sessionId), 800);
+    } catch (err) {
+      if (/404|409/i.test(err.message)) {
+        removeFormCard(formId);
+        setTimeout(() => syncSessionState(sessionId), 500);
+      } else {
+        toast('Не удалось отменить вопрос: ' + err.message);
+      }
+    }
+  }
+
+  async function replyPermission(sessionId, permId, decision) {
+    await api(`/session/${encodeURIComponent(sessionId)}/permission/${encodeURIComponent(permId)}/reply`,
+      { method: 'POST', body: { decision } });
+    removePermCard(permId);
+    insService({ title: 'Разрешение: ' + decision, preview: permId, tag: 'ответ', tagClass: decision === 'reject' ? 'error' : 'ok' });
+  }
+
+  async function switchSessionModel(modelId) {
+    if (!state.activeId) { toast('Сначала откройте тему'); return; }
+    await api(`/session/${encodeURIComponent(state.activeId)}/model`, {
+      method: 'POST', body: { model: { id: modelId, providerID: 'opencode' } }
+    });
+    toast('Модель переключена на ' + modelId + '. Отправьте сообщение ещё раз.');
+    insService({ title: 'Модель изменена', preview: 'opencode/' + modelId, tag: 'модель', tagClass: 'ok' });
+    clearLastError();
+    document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+  }
+
+  async function interruptActive() {
+    if (!state.activeId) return;
+    try {
+      await api(`/session/${encodeURIComponent(state.activeId)}/interrupt`, { method: 'POST' });
+      setBusy(false);
+      insSetStatus('Прервано', 'idle');
+      insService({ title: 'Остановлено пользователем', tag: 'стоп' });
+      setTimeout(() => loadMessages(state.activeId), 300);
+    } catch (err) {
+      toast('Не удалось остановить: ' + err.message);
+    }
+  }
+
+  let syncingState = false;
+  async function syncSessionState(sessionId) {
+    if (!sessionId || syncingState) return;
+    syncingState = true;
+    try {
+      const [activeRes, formsRes, permsRes] = await Promise.allSettled([
+        api('/session/active'),
+        api('/session/' + encodeURIComponent(sessionId) + '/form'),
+        api('/session/' + encodeURIComponent(sessionId) + '/permission')
+      ]);
+      if (state.activeId !== sessionId) return;
+
+      if (activeRes.status === 'fulfilled') {
+        const st = activeRes.value?.data?.[sessionId];
+        setBusy(!!st && (st.type || st) !== 'idle');
+      }
+      if (formsRes.status === 'fulfilled') {
+        const openIds = new Set();
+        for (const f of (formsRes.value?.data || [])) {
+          if (f.state && f.state.status && f.state.status !== 'pending') continue;
+          openIds.add(f.id);
+          state.forms.set(f.id, f);
+          upsertFormCard(f);
+        }
+        for (const id of Array.from(state.forms.keys())) {
+          if (!openIds.has(id)) removeFormCard(id);
+        }
+      }
+      if (permsRes.status === 'fulfilled') {
+        const openPermIds = new Set((permsRes.value?.data || []).map((p) => p.id));
+        for (const p of (permsRes.value?.data || [])) {
+          state.perms.set(p.id, p);
+          upsertPermCard(p);
+        }
+        for (const id of Array.from(state.perms.keys())) {
+          if (!openPermIds.has(id)) removePermCard(id);
+        }
+      }
+
+      try {
+        const raw = sessionStorage.getItem('oc-chat-err-' + sessionId);
+        state.lastError = raw ? JSON.parse(raw) : null;
+      } catch (_) { state.lastError = null; }
+      if (state.lastError) {
+        if (!document.querySelector('[data-error-card]')) showErrorCard(state.lastError, false);
+      } else {
+        document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+      }
+
+      if (state.forms.size) {
+        clearPending();
+        insSetStatus('Ждёт вашего ответа', 'running');
+      } else if (state.perms.size) {
+        clearPending();
+        insSetStatus('Требуется разрешение', 'running');
+      } else if (state.busy) {
+        insSetStatus('Работает', 'running');
+        showTyping();
+      } else {
+        clearPending();
+        insSetStatus('Готово', 'ok');
+      }
+      syncSendButton();
+    } finally {
+      syncingState = false;
+    }
+  }
+
+  /* ---------------- SSE ---------------- */
+  function insHandleEvent(type, d) {
+    const sid = d.sessionID || d.form?.sessionID;
+    const relevant = !sid || sid === state.activeId;
+    if (!relevant) return;
+
+    // Reasoning — live thoughts
+    if (type === 'session.reasoning.started') {
+      insReasoning(d.assistantMessageID, d.ordinal, '', false);
+    } else if (type === 'session.reasoning.delta') {
+      const key = `reason-${d.assistantMessageID}-${d.ordinal}`;
+      const e = state.insp.byKey.get(key);
+      const text = (e ? e.content : '') + (d.delta || '');
+      insReasoning(d.assistantMessageID, d.ordinal, text, false);
+    } else if (type === 'session.reasoning.ended') {
+      insReasoning(d.assistantMessageID, d.ordinal, d.text || '', true);
+      return;
+    }
+    // Tools — calls, input, progress, result
+    else if (type.startsWith('session.tool.')) {
+      insToolEvent(type, d);
+      return;
+    }
+    // Permissions
+    else if (type === 'permission.asked') {
+      insPermission(d, true);
+      insSetStatus('Требуется разрешение', 'running');
+      return;
+    } else if (type === 'permission.replied') {
+      const e = state.insp.byKey.get('perm-' + d.requestID);
+      if (e) {
+        insAdd({
+          key: e.key, tag: d.reply || 'ответ', tagClass: d.reply === 'reject' ? 'error' : 'ok',
+          content: `<div class="insp-perm-res">Ответ: ${escapeHtml(d.reply || '')}</div>`,
+          html: true
+        });
+        e.el.dataset.permId = '';
+      }
+      return;
+    }
+    // Service / lifecycle
+    else if (type === 'session.execution.started') {
+      insSetStatus('Работает', 'running');
+      insService({ title: 'Выполнение начато', preview: d.sessionID, tag: 'старт', tagClass: 'running' });
+    } else if (type === 'session.execution.succeeded') {
+      insSetStatus('Готово', 'ok');
+      insService({ title: 'Выполнение завершено', tag: 'готово', tagClass: 'ok' });
+    } else if (type === 'session.execution.failed') {
+      const err = pretty(d.error, 3000);
+      insSetStatus('Ошибка', 'error');
+      insService({ title: 'Выполнение прервано ошибкой', preview: err, tag: 'ошибка', tagClass: 'error', content: err });
+    } else if (type === 'session.execution.interrupted') {
+      insSetStatus('Прервано', 'idle');
+      insService({ title: 'Выполнение прервано', preview: d.reason, tag: d.reason || 'прервано' });
+    } else if (type === 'session.step.started') {
+      const model = d.model ? `${d.model.providerID}/${d.model.id}` : '';
+      insSetMeta({ model, agent: d.agent || '' });
+      insService({
+        title: 'Шаг модели', preview: model, tag: 'шаг', tagClass: 'running',
+        content: pretty({ agent: d.agent, model: d.model, started: d.started }, 2000)
+      });
+    } else if (type === 'session.step.ended') {
+      insSetMeta({ cost: d.cost, tokens: d.tokens });
+      insService({
+        title: 'Шаг завершён', preview: `${d.finish} · ${formatTokens(d.tokens)}`, tag: d.finish,
+        content: pretty({ finish: d.finish, cost: d.cost, tokens: d.tokens, files: d.files }, 3000)
+      });
+    } else if (type === 'session.step.failed') {
+      insSetMeta({ cost: d.cost, tokens: d.tokens });
+      insService({
+        title: 'Сбой шага', preview: pretty(d.error, 140), tag: 'ошибка', tagClass: 'error',
+        content: pretty({ error: d.error, cost: d.cost, tokens: d.tokens }, 3000)
+      });
+    } else if (type === 'session.usage.updated') {
+      insSetMeta({ cost: d.cost, tokens: d.tokens });
+      insService({
+        title: 'Расход токенов', preview: `${formatTokens(d.tokens)} · $${Number(d.cost || 0).toFixed(4)}`,
+        tag: 'учёт', content: pretty({ cost: d.cost, tokens: d.tokens }, 1500)
+      });
+    } else if (type === 'session.compaction.started' || type === 'session.compaction.ended' || type === 'session.compaction.failed') {
+      insService({
+        title: 'Сжатие контекста' + (type.endsWith('failed') ? ' (ошибка)' : ''),
+        preview: d.reason || '', tag: type.endsWith('failed') ? 'ошибка' : 'служба',
+        tagClass: type.endsWith('failed') ? 'error' : '',
+        content: pretty(d, 3000)
+      });
+    } else if (type === 'session.retry.scheduled') {
+      insService({
+        title: 'Повторная попытка ' + d.attempt, preview: pretty(d.error, 140),
+        tag: 'повтор', tagClass: 'running', content: pretty(d, 2500)
+      });
+    } else if (type === 'session.shell.started' || type === 'session.shell.ended') {
+      insService({
+        title: type.endsWith('started') ? 'Команда запущена' : 'Команда завершена',
+        preview: short(d.shell?.command || '', 110), tag: 'shell',
+        content: pretty(d.output || d.shell, 3000)
+      });
+    } else if (type === 'session.model.selected') {
+      const model = d.model ? `${d.model.providerID}/${d.model.id}` : '';
+      insSetMeta({ model });
+      insService({ title: 'Модель выбрана', preview: model, tag: 'модель', content: pretty(d, 1000) });
+    } else if (type === 'session.agent.selected') {
+      insSetMeta({ agent: d.agent || '' });
+      insService({ title: 'Агент выбран', preview: d.agent, tag: 'агент', content: pretty(d, 1000) });
+    } else if (type === 'session.status' || type === 'SessionStatusUpdated') {
+      const st = d.status?.type || '';
+      if (st === 'busy') insSetStatus('Работает', 'running');
+      else if (st === 'idle') insSetStatus('Готово', 'ok');
+      else if (st === 'retry') insSetStatus('Повтор', 'running');
+      insService({ title: 'Статус сессии', preview: st, tag: st, content: pretty(d.status, 1500) });
+    } else if (type === 'form.created' || type === 'form.replied' || type === 'form.cancelled') {
+      const f = d.form || d;
+      insService({
+        title: 'Форма: ' + type.split('.')[1],
+        preview: short(f.title || f.id || pretty(d, 120), 110),
+        tag: 'форма', content: pretty(d, 2500)
+      });
+    }
+  }
+
+  function connectEvents() {
+    if (state.eventSource) state.eventSource.close();
+    const es = new EventSource('/api/event');
+    state.eventSource = es;
+    es.onmessage = (ev) => {
+      let evt;
+      try { evt = JSON.parse(ev.data); } catch (_) { return; }
+      const d = evt.data || {};
+      const type = evt.type;
+      const relevant = !d.sessionID || d.sessionID === state.activeId;
+
+      // Chat: text, lifecycle, forms and permissions
+      if (type === 'session.execution.started') {
+        if (relevant) {
+          clearLastError();
+          document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+          setBusy(true);
+          insSetStatus('Работает', 'running');
+          if (!state.forms.size) showTyping();
+        }
+      } else if (type === 'session.text.delta') {
+        if (d.sessionID === state.activeId && d.delta) {
+          if (state.lastError) {
+            clearLastError();
+            document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+          }
+          setBusy(true);
+          appendDelta(d.assistantMessageID, d.delta);
+        }
+      } else if (type === 'session.execution.failed') {
+        const errInfo = formatError(d.error);
+        if (errInfo.aborted) {
+          if (d.sessionID) saveErrorForSession(d.sessionID, null);
+          if (d.sessionID === state.activeId) {
+            setBusy(false);
+            insSetStatus('Остановлено', 'idle');
+            setTimeout(() => loadMessages(state.activeId), 250);
+          }
+        } else {
+          if (d.sessionID) saveErrorForSession(d.sessionID, errInfo);
+          if (d.sessionID === state.activeId) {
+            setBusy(false);
+            insSetStatus('Ошибка', 'error');
+            showErrorCard(errInfo, true);
+            setTimeout(() => loadMessages(state.activeId), 250);
+          }
+        }
+      } else if (type === 'session.execution.succeeded' || type === 'session.execution.interrupted') {
+        if (d.sessionID === state.activeId) {
+          if (type === 'session.execution.succeeded') {
+            clearLastError();
+            document.querySelectorAll('[data-error-card]').forEach((n) => n.remove());
+          }
+          setBusy(false);
+          setTimeout(() => {
+            loadMessages(state.activeId);
+            setTimeout(() => syncSessionState(state.activeId), 350);
+          }, 250);
+        }
+      } else if (type === 'form.created') {
+        const f = d.form;
+        if (f && f.sessionID === state.activeId) {
+          upsertFormCard(f);
+          insSetStatus('Ждёт вашего ответа', 'running');
+        }
+      } else if (type === 'form.replied' || type === 'form.cancelled') {
+        removeFormCard(d.id);
+        if (relevant) {
+          insSetStatus('Работает', 'running');
+          setTimeout(() => syncSessionState(d.sessionID || state.activeId), 700);
+        }
+      } else if (type === 'permission.asked') {
+        if (d.sessionID === state.activeId) upsertPermCard(d);
+      } else if (type === 'permission.replied') {
+        removePermCard(d.requestID);
+      }
+      if (type === 'session.execution.succeeded' || type === 'session.execution.failed' ||
+          type === 'session.usage.recorded' || type === 'session.usage.updated') {
+        loadLimits();
+      }
+      if (type.startsWith('session.') || type.startsWith('permission.')) {
+        scheduleTopicsRefresh();
+      }
+      insHandleEvent(type, d);
+    };
+    es.onopen = () => {
+      insService({ title: 'Связь с OpenCode восстановлена', tag: 'служба' });
+      if (state.activeId) {
+        syncSessionState(state.activeId);
+        loadMessages(state.activeId).catch(() => {});
+      }
+      loadLimits().catch(() => {});
+    };
+    es.onerror = () => {
+      insSetStatus('Связь потеряна, переподключение…', 'error');
+      // EventSource reconnects automatically; also nudge UI state after a while
+      setTimeout(() => { if (state.activeId) syncSessionState(state.activeId); }, 4000);
+    };
+  }
+
+  /* ---------------- Usage limit ---------------- */
+  function pickLimit(data) {
+    if (!data) return null;
+    const meters = [
+      ['rolling', data.go?.rolling],
+      ['weekly', data.go?.weekly],
+      ['monthly', data.go?.monthly]
+    ].filter(([, m]) => m && Number.isFinite(m.resetsAt));
+    if (meters.length) {
+      const [label, m] = meters[0];
+      return { percent: clamp(m.percent || 0), resetsAt: m.resetsAt, limited: !!m.limited, label };
+    }
+    const budgets = (data.budgets || []).filter((b) => b.limit > 0 && Number.isFinite(b.resetsAt));
+    if (budgets.length) {
+      const b = budgets.find((x) => x.picked) || budgets[0];
+      return {
+        percent: clamp((b.spent || 0) / b.limit * 100),
+        resetsAt: b.resetsAt,
+        limited: (b.spent || 0) >= b.limit,
+        label: 'бюджет'
+      };
+    }
+    return null;
+  }
+
+  function clamp(n) { return Math.max(0, Math.min(100, n)); }
+
+  function renderLimit() {
+    const lim = state.limit;
+    const free = state.freeModels || [];
+    const remain = lim ? Math.max(0, Math.min(100, Math.round(100 - (lim.percent || 0)))) : null;
+    const pct = remain == null ? '—' : remain + '%';
+    const overallPct = remain == null ? '—' : remain + '%';
+    const activeId = state.activeModel?.modelID || '';
+    els.limitOverall.innerHTML =
+      `<span class="limit-box">Лимиты агентов</span>` +
+      `<span class="model-badge overall-badge" title="Общий лимит по всем моделям">` +
+      `<span class="model-badge-letter">∑</span>` +
+      `<span class="limit-remain-label">Общий</span>` +
+      `<span class="model-badge-pct">${overallPct}</span></span>`;
+    els.limitBadges.innerHTML = free.map((m) => {
+      const letter = (m.name || m.id || '?').trim().charAt(0).toUpperCase();
+      const warnCls = remain == null ? '' : (remain <= 5 ? ' danger' : remain <= 20 ? ' warn' : '');
+      const active = activeId && m.id === activeId;
+      return `<button type="button" class="model-badge model-badge-btn${warnCls}${active ? ' active' : ''}" data-model-id="${escapeHtml(m.id)}" data-provider-id="${escapeHtml(m.providerID)}" title="${escapeHtml(m.name || m.id || '')}${active ? ' (активная)' : ' — нажмите, чтобы сделать активной'}">` +
+        `<span class="model-badge-letter">${escapeHtml(letter)}</span>` +
+        `<span class="model-badge-pct">${pct}</span></button>`;
+    }).join('');
+    els.limitBar.classList.toggle('warn', remain != null && remain <= 20 && remain > 5);
+    els.limitBar.classList.toggle('danger', remain != null && remain <= 5);
+    els.limitBar.title = lim
+      ? `Общий лимит по всем моделям: осталось ${remain}% · нажмите для обновления`
+      : 'Общий лимит по моделям: данных о проценте нет · нажмите для обновления';
+  }
+
+  function formatDuration(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const days = Math.floor(total / 86400);
+    const hh = Math.floor((total % 86400) / 3600);
+    const mm = Math.floor((total % 3600) / 60);
+    const ss = total % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return (days ? days + 'д ' : '') + pad(hh) + ':' + pad(mm) + ':' + pad(ss);
+  }
+
+  let lastResetPing = 0;
+  function drawLimitTimer() {
+    const lim = state.limit;
+    if (!lim || !Number.isFinite(lim.resetsAt)) return;
+    const left = lim.resetsAt - Date.now();
+    if (left <= 0 && Date.now() - lastResetPing > 10000) {
+      lastResetPing = Date.now();
+      loadLimits();
+    }
+  }
+
+  let limitsLoading = false;
+  async function loadActiveModel() {
+    try {
+      const res = await api('/config');
+      const docs = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+      let model = null;
+      for (const doc of docs) {
+        const m = doc?.info?.model || doc?.model;
+        if (m && (m.model || m.modelID || m.id)) { model = m; break; }
+      }
+      if (typeof model === 'string') {
+        const parts = model.split('/');
+        state.activeModel = { providerID: parts[0] || 'opencode', modelID: parts.slice(1).join('/') || parts[0] };
+      } else if (model) {
+        state.activeModel = {
+          providerID: model.providerID || model.provider || 'opencode',
+          modelID: model.modelID || model.model || model.id || ''
+        };
+      }
+    } catch (_) {}
+  }
+
+  async function loadLimits() {
+    if (limitsLoading) return;
+    limitsLoading = true;
+    try {
+      const [limRes] = await Promise.all([
+        api('/experimental/usage/limits'),
+        loadActiveModel()
+      ]);
+      state.limit = pickLimit(limRes?.data);
+    } catch (_) {
+      /* keep last known value */
+    } finally {
+      limitsLoading = false;
+      renderLimit();
+    }
+  }
+
+  /* ---------------- Events ---------------- */
+  async function submitDialog() {
+    const m = state.modal;
+    if (!m || !m.onOk) return;
+    els.modalOk.disabled = true;
+    try {
+      const done = await m.onOk();
+      if (done !== false) closeDialog();
+    } catch (err) {
+      toast('Ошибка: ' + err.message);
+    } finally {
+      els.modalOk.disabled = false;
+    }
+  }
+
+  els.stopBtn?.addEventListener('click', interruptActive);
+  els.sideList.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      if (act.dataset.act === 'rename') renameTopic(act.dataset.topicId);
+      else if (act.dataset.act === 'delete') deleteTopic(act.dataset.topicId);
+      return;
+    }
+    const btn = e.target.closest('.side-topic[data-topic-id]');
+    if (btn) selectTopic(btn.dataset.topicId);
+  });
+  els.modalOk.addEventListener('click', submitDialog);
+  els.modalCancel.addEventListener('click', closeDialog);
+  els.modalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.modalBackdrop) closeDialog();
+  });
+  els.modalBody.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+      e.preventDefault(); submitDialog();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.modal) closeDialog();
+  });
+  els.sideSearch?.addEventListener('input', renderTopics);
+  const sideSearchBtn = $('sideSearchBtn');
+  const sideSearchNote = $('sideSearchNote');
+  sideSearchBtn?.addEventListener('click', () => {
+    if (!sideSearchNote) return;
+    sideSearchNote.hidden = !sideSearchNote.hidden;
+    if (!sideSearchNote.hidden) els.sideSearch?.focus();
+    else { if (els.sideSearch) { els.sideSearch.value=''; renderTopics(); } }
+  });
+  els.sideNew?.addEventListener('click', newTopic);
+  els.sideNewBtn.addEventListener('click', newTopic);
+  els.sideToggle.addEventListener('click', () => sideSetHidden(true));
+  els.sideReopen.addEventListener('click', () => sideSetHidden(false));
+  els.bottomTopics.addEventListener('click', () => sideSetHidden(!els.app.classList.contains('sidebar-hidden')));
+  els.bottomInspector.addEventListener('click', () => insSetHidden(!els.app.classList.contains('inspector-hidden')));
+  els.bottomTop.addEventListener('click', () => topSetHidden(!els.limitBar.classList.contains('hidden')));
+  els.bottomDash.addEventListener('click', () => dashSetHidden(!els.dashboardPanel.classList.contains('hidden')));
+  els.calPrev.addEventListener('click', () => {
+    const m = state.dash.calMonth;
+    state.dash.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1);
+    renderCalendar();
+  });
+  els.calNext.addEventListener('click', () => {
+    const m = state.dash.calMonth;
+    state.dash.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+    renderCalendar();
+  });
+  els.dashCity.addEventListener('change', () => {
+    const city = els.dashCity.value.trim() || 'Екатеринбург';
+    state.dash.weatherCity = city;
+    try { localStorage.setItem('oc-chat-weather-city', city); } catch (_) {}
+    loadWeather();
+  });
+  function applyPair() {
+    const base = (els.dashPairBase?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'LUNC';
+    const quote = (els.dashPairQuote?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'USDT';
+    const pair = base + quote;
+    state.dash.pair = pair;
+    if (els.dashPairBase) els.dashPairBase.value = base;
+    if (els.dashPairQuote) els.dashPairQuote.value = quote;
+    fitPairInput(els.dashPairBase);
+    fitPairInput(els.dashPairQuote);
+    try { localStorage.setItem('oc-chat-pair', pair); } catch (_) {}
+    loadLunc();
+  }
+  [els.dashPairBase, els.dashPairQuote].forEach((el) => {
+    el?.addEventListener('input', () => fitPairInput(el));
+    el?.addEventListener('change', applyPair);
+    el?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyPair(); } });
+  });
+  els.dashInterval?.addEventListener('change', () => {
+    const v = els.dashInterval.value || '1h';
+    state.dash.interval = v;
+    try { localStorage.setItem('oc-chat-interval', v); } catch (_) {}
+    loadLunc();
+  });
+  els.dashRefresh?.addEventListener('change', () => {
+    const ms = Math.min(600000, Math.max(10000, Number(els.dashRefresh.value) || 120000));
+    state.dash.refreshMs = ms;
+    try { localStorage.setItem('oc-chat-refresh-ms', String(ms)); } catch (_) {}
+    scheduleLuncRefresh();
+    loadLunc();
+  });
+  els.limitBar.addEventListener('click', async (e) => {
+    const badge = e.target.closest('.model-badge-btn[data-model-id]');
+    if (badge) {
+      e.preventDefault();
+      e.stopPropagation();
+      const modelID = badge.dataset.modelId;
+      const providerID = badge.dataset.providerId || 'opencode';
+      if (!modelID) return;
+      try {
+        badge.disabled = true;
+        const r = await fetch('/config/model', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ providerID, modelID })
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
+        state.activeModel = { providerID, modelID };
+        renderLimit();
+        toast(`Модель переключена: ${providerID}/${modelID}`);
+      } catch (err) {
+        toast('Не удалось переключить модель: ' + err.message);
+      } finally {
+        badge.disabled = false;
+      }
+      return;
+    }
+    loadLimits();
+  });
+  els.sendBtn.addEventListener('click', sendMessage);
+  els.attachBtn.addEventListener('click', () => els.fileInput.click());
+  els.fileInput.addEventListener('change', () => {
+    addFiles(els.fileInput.files);
+    els.fileInput.value = '';
+  });
+  els.attachList.addEventListener('click', (e) => {
+    const del = e.target.closest('.attach-del');
+    if (!del) return;
+    const idx = Number(del.closest('.attach-chip').dataset.idx);
+    state.attachments.splice(idx, 1);
+    renderAttachments();
+    syncSendButton();
+  });
+  els.emojiBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleEmojiPicker();
+  });
+  els.emojiPopover.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const tab = e.target.closest('.emoji-tab');
+    if (tab) {
+      state.emojiCategory = Number(tab.dataset.cat) || 0;
+      renderEmojiPicker();
+      return;
+    }
+    const item = e.target.closest('.emoji-item');
+    if (item) insertEmoji(item.dataset.emoji);
+  });
+  document.addEventListener('click', (e) => {
+    if (!els.emojiPopover.hidden && !e.target.closest('.emoji-anchor')) toggleEmojiPicker(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.emojiPopover.hidden) toggleEmojiPicker(false);
+  });
+
+  els.input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  els.input.addEventListener('input', () => {
+    capitalizeInput();
+    els.input.style.height = 'auto';
+    els.input.style.height = Math.min(els.input.scrollHeight, 180) + 'px';
+    syncSendButton();
+  });
+
+  els.choiceBox.addEventListener('click', (e) => {
+    const btn = e.target.closest('.choice-plus');
+    if (!btn || btn.disabled) return;
+    const choice = btn.dataset.choice;
+    const box = els.choiceBox;
+    box.querySelectorAll('.choice-plus').forEach((b) => { b.disabled = true; });
+    btn.closest('.choice-card').classList.add('selected');
+    btn.innerHTML = '✓';
+    btn.classList.add('picked');
+    try { localStorage.setItem('oc-chat-pending-choice', 'done'); localStorage.setItem('oc-chat-demo-choice', 'done4'); } catch (_) {}
+    els.input.value = choice;
+    syncSendButton();
+    sendMessage();
+  });
+
+  els.chatContainer.addEventListener('click', (e) => {
+    const sug = e.target.closest('.suggestion');
+    if (sug) {
+      els.input.value = sug.dataset.prompt;
+      capitalizeInput();
+      els.input.style.height = 'auto';
+      els.input.style.height = Math.min(els.input.scrollHeight, 180) + 'px';
+      syncSendButton();
+      els.input.focus();
+      return;
+    }
+    const formSubmit = e.target.closest('[data-form-submit]');
+    if (formSubmit) {
+      submitFormAnswer(formSubmit.dataset.formSubmit, formSubmit.dataset.sessionId, formSubmit);
+      return;
+    }
+    const formCancel = e.target.closest('[data-form-cancel]');
+    if (formCancel) {
+      formCancel.disabled = true;
+      cancelFormAnswer(formCancel.dataset.formCancel, formCancel.dataset.sessionId);
+      return;
+    }
+    const permBtn = e.target.closest('[data-perm-decision]');
+    if (permBtn) {
+      permBtn.disabled = true;
+      replyPermission(permBtn.dataset.sessionId, permBtn.dataset.permId, permBtn.dataset.permDecision)
+        .catch((err) => {
+          permBtn.disabled = false;
+          toast('Ошибка: ' + err.message);
+        });
+      return;
+    }
+    const modelBtn = e.target.closest('[data-model-switch]');
+    if (modelBtn) {
+      switchSessionModel(modelBtn.dataset.modelSwitch).catch((err) => toast('Ошибка: ' + err.message));
+      return;
+    }
+    const copy = e.target.closest('.copy-code');
+    if (copy) {
+      const code = copy.closest('.code-block').querySelector('pre code').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        copy.textContent = 'Скопировано';
+        setTimeout(() => { copy.textContent = 'Копировать'; }, 1400);
+      });
+    }
+  });
+
+  els.inspFilters.addEventListener('click', (e) => {
+    const chip = e.target.closest('.insp-chip');
+    if (chip) insApplyFilter(chip.dataset.filter);
+  });
+  els.inspClear.addEventListener('click', () => insClear({ keepPermissions: true }));
+  els.inspToggle.addEventListener('click', () => insSetHidden(true));
+  els.inspReopen.addEventListener('click', () => insSetHidden(false));
+  els.inspBody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-perm-decision]');
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      await api(`/session/${encodeURIComponent(btn.dataset.sessionId)}/permission/${encodeURIComponent(btn.dataset.permId)}/reply`,
+        { method: 'POST', body: { decision: btn.dataset.permDecision } });
+      const key = 'perm-' + btn.dataset.permId;
+      const entry = state.insp.byKey.get(key);
+      if (entry) {
+        insAdd({
+          key, tag: btn.dataset.permDecision, tagClass: btn.dataset.permDecision === 'reject' ? 'error' : 'ok',
+          content: `<div class="insp-perm-res">Ответ: ${escapeHtml(btn.dataset.permDecision)}</div>`,
+          html: true
+        });
+        entry.el.dataset.permId = '';
+      }
+    } catch (err) {
+      btn.disabled = false;
+      toast('Ошибка: ' + err.message);
+    }
+  });
+
+  /* ---------------- Dashboard panel ---------------- */
+  function drawClock() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    els.dashClock.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    const weekday = d.toLocaleDateString('ru-RU', { weekday: 'long' });
+    const fullDate = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    els.dashDate.innerHTML =
+      `<div>${escapeHtml(weekday)}</div><div>${escapeHtml(fullDate)}</div>`;
+  }
+
+  function calDateKey(year, month, day) {
+    return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  }
+  function loadCalTasks() {
+    try {
+      const raw = localStorage.getItem('oc-chat-cal-tasks');
+      state.dash.tasks = raw ? JSON.parse(raw) || {} : {};
+    } catch (_) { state.dash.tasks = {}; }
+  }
+  function saveCalTasks() {
+    try { localStorage.setItem('oc-chat-cal-tasks', JSON.stringify(state.dash.tasks || {})); } catch (_) {}
+    renderTodayTasks();
+  }
+
+  function renderTodayTasks() {
+    if (!els.sideTodayDate || !els.sideTodayTasks) return;
+    const now = new Date();
+    const key = calDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+    els.sideTodayDate.textContent = '📅 ' + now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const list = (state.dash.tasks && state.dash.tasks[key]) || [];
+    if (!list.length) {
+      els.sideTodayTasks.innerHTML = '<div class="side-today-empty ok">На сегодня дел нет</div><div class="side-today-note">* Для добавления дел используйте календарь</div>';
+      return;
+    }
+    els.sideTodayTasks.innerHTML = '<div class="side-today-empty busy">Есть дела на сегодня:</div>' + list.map((t, i) =>
+      `<div class="side-today-task ${t.done ? 'done' : ''}" title="${escapeHtml(t.text)}">${i + 1}. ${escapeHtml(t.text)}</div>`
+    ).join('');
+  }
+
+  function windowTargets(key) {
+    if (key === 'topics') return [els.sidebar].filter(Boolean);
+    if (key === 'chat') return [document.querySelector('.chat-zone-assistant'), document.querySelector('.chat-zone-user'), document.querySelector('.composer-wrap')].filter(Boolean);
+    if (key === 'insp') return [document.querySelector('.inspector')].filter(Boolean);
+    if (key === 'top') return [els.limitBar].filter(Boolean);
+    if (key === 'bottom') return [els.dashboardPanel].filter(Boolean);
+    return [];
+  }
+
+  function textureStyle(cfg) {
+    const t = cfg.texture || 'default';
+    if (t === 'default') return { backgroundImage: '', backgroundSize: '', backgroundRepeat: '', backgroundBlendMode: '' };
+    if (t === 'none') return { backgroundImage: 'none', backgroundSize: '', backgroundRepeat: '', backgroundBlendMode: '' };
+    if (t === 'silk') return { backgroundImage: "url('/silk.png')", backgroundSize: '24px 24px', backgroundRepeat: 'repeat', backgroundBlendMode: 'overlay' };
+    if (t === 'linen') return { backgroundImage: 'repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0, rgba(255,255,255,.04) 2px, transparent 2px, transparent 8px)', backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
+    if (t === 'dots') return { backgroundImage: 'radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px)', backgroundSize: '10px 10px', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
+    if (t === 'lines') return { backgroundImage: 'repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0, rgba(255,255,255,.05) 1px, transparent 1px, transparent 8px)', backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
+    if (t === 'grid') return { backgroundImage: 'linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px)', backgroundSize: '12px 12px', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
+    if (t === 'custom' && cfg.textureData) return { backgroundImage: `url("${cfg.textureData}")`, backgroundSize: '96px 96px', backgroundRepeat: 'repeat', backgroundBlendMode: 'overlay' };
+    return { backgroundImage: '', backgroundSize: '', backgroundRepeat: '', backgroundBlendMode: '' };
+  }
+
+  function applyWindowSettings() {
+    const wins = state.settings.windows || {};
+    for (const key of ['topics','chat','insp','top','bottom']) {
+      const cfg = wins[key] || {};
+      const targets = windowTargets(key);
+      const tex = textureStyle(cfg);
+      for (const el of targets) {
+        el.style.backgroundColor = cfg.bgColor || '';
+        el.style.color = cfg.textColor || '';
+        el.style.fontFamily = cfg.fontFamily || '';
+        el.style.fontSize = cfg.fontSize ? (cfg.fontSize + 'px') : '';
+        el.style.backgroundImage = tex.backgroundImage;
+        el.style.backgroundSize = tex.backgroundSize;
+        el.style.backgroundRepeat = tex.backgroundRepeat;
+        el.style.backgroundBlendMode = tex.backgroundBlendMode;
+      }
+    }
+  }
+
+  function applySettings() {
+    const size = Math.min(22, Math.max(12, Number(state.settings.chatFontSize) || 15));
+    state.settings.chatFontSize = size;
+    document.documentElement.style.setProperty('--chat-font-size', size + 'px');
+    const safeMarker = (v, fallback) => {
+      const allowed = ['●','■','▲','★','/','#'];
+      return allowed.includes(v) ? v : fallback;
+    };
+    const safeColor = (v, fallback) => /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : fallback;
+    state.settings.evaMarker = safeMarker(state.settings.evaMarker, '●');
+    state.settings.userMarker = safeMarker(state.settings.userMarker, '■');
+    state.settings.evaMarkerColor = safeColor(state.settings.evaMarkerColor, '#3dff8a');
+    state.settings.userMarkerColor = safeColor(state.settings.userMarkerColor, '#4d8dff');
+    document.documentElement.style.setProperty('--eva-marker', '"' + state.settings.evaMarker + '"');
+    document.documentElement.style.setProperty('--eva-marker-color', state.settings.evaMarkerColor);
+    document.documentElement.style.setProperty('--user-marker', '"' + state.settings.userMarker + '"');
+    document.documentElement.style.setProperty('--user-marker-color', state.settings.userMarkerColor);
+    applyWindowSettings();
+  }
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem('oc-chat-settings');
+      if (raw) {
+        const s = JSON.parse(raw) || {};
+        if (s.chatFontSize) state.settings.chatFontSize = Number(s.chatFontSize) || 15;
+        if (s.evaMarker) state.settings.evaMarker = s.evaMarker;
+        if (s.evaMarkerColor) state.settings.evaMarkerColor = s.evaMarkerColor;
+        if (s.userMarker) state.settings.userMarker = s.userMarker;
+        if (s.userMarkerColor) state.settings.userMarkerColor = s.userMarkerColor;
+        if (s.windows && typeof s.windows === 'object') {
+          for (const k of Object.keys(state.settings.windows)) {
+            if (s.windows[k] && typeof s.windows[k] === 'object') Object.assign(state.settings.windows[k], s.windows[k]);
+          }
+        }
+      }
+    } catch (_) {}
+    applySettings();
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem('oc-chat-settings', JSON.stringify(state.settings)); } catch (_) {}
+    applySettings();
+  }
+
+  function winCfg(key) { return (state.settings.windows && state.settings.windows[key]) || {}; }
+  function textureOptions(selected) {
+    const opts = [['default','По умолчанию'],['silk','Шёлк'],['none','Нет'],['linen','Лён'],['dots','Точки'],['lines','Линии'],['grid','Сетка'],['custom','Из файла']];
+    return opts.map(([v,l]) => `<option value="${v}" ${selected===v?'selected':''}>${l}</option>`).join('');
+  }
+  function fontOptions(selected) {
+    const opts = [['','Системный'],['Ubuntu, sans-serif','Ubuntu'],['"Ubuntu Mono", monospace','Ubuntu Mono'],['Georgia, serif','Serif'],['Arial, sans-serif','Arial']];
+    return opts.map(([v,l]) => `<option value="${escapeHtml(v)}" ${selected===v?'selected':''}>${l}</option>`).join('');
+  }
+  function windowSettingsFields(key, label) {
+    const c = winCfg(key);
+    const bgCleared = !c.bgColor;
+    const tcCleared = !c.textColor;
+    return `
+      <div class="settings-subhead">Оформление: ${escapeHtml(label)}</div>
+      <label class="settings-row"><span>Текстура</span>
+        <div class="settings-marker-wrap">
+          <select class="modal-input settings-input" id="setTex_${key}">${textureOptions(c.texture || 'default')}</select>
+          <input type="file" id="setTexFile_${key}" accept="image/*" hidden>
+          <button type="button" class="secondary settings-file-btn" data-tex-pick="${key}" title="Выбрать файл текстуры">Файл</button>
+        </div>
+      </label>
+      <label class="settings-row"><span>Цвет фона</span><div class="settings-marker-wrap"><input class="settings-color" id="setBg_${key}" type="color" value="${escapeHtml(c.bgColor || '#627da3')}" data-cleared="${bgCleared?'1':''}" style="${bgCleared?'opacity:.35':''}"><button type="button" class="secondary settings-clear-btn" data-clear-color="setBg_${key}" title="Сбросить цвет фона">${bgCleared?'Сброшено':'Сброс'}</button></div></label>
+      <label class="settings-row"><span>Шрифт</span><select class="modal-input settings-input" id="setFont_${key}">${fontOptions(c.fontFamily || '')}</select></label>
+      <label class="settings-row"><span>Размер шрифта (px)</span><input class="modal-input settings-input" id="setFontSizeWin_${key}" type="number" min="10" max="28" placeholder="по умолч." value="${escapeHtml(c.fontSize ? String(c.fontSize) : '')}"></label>
+      <label class="settings-row"><span>Цвет шрифта</span><div class="settings-marker-wrap"><input class="settings-color" id="setTextColor_${key}" type="color" value="${escapeHtml(c.textColor || '#e0e0e0')}" data-cleared="${tcCleared?'1':''}" style="${tcCleared?'opacity:.35':''}"><button type="button" class="secondary settings-clear-btn" data-clear-color="setTextColor_${key}" title="Сбросить цвет шрифта">${tcCleared?'Сброшено':'Сброс'}</button></div></label>`;
+  }
+  function readWindowSettings(key) {
+    const cfg = state.settings.windows[key] || (state.settings.windows[key] = {});
+    cfg.texture = document.getElementById('setTex_' + key)?.value || 'default';
+    const bg = document.getElementById('setBg_' + key)?.value;
+    const tc = document.getElementById('setTextColor_' + key)?.value;
+    // only store colors if user didn't clear them (we track cleared via data attr)
+    const bgEl = document.getElementById('setBg_' + key);
+    const tcEl = document.getElementById('setTextColor_' + key);
+    cfg.bgColor = bgEl?.dataset.cleared === '1' ? '' : (bg || '');
+    cfg.textColor = tcEl?.dataset.cleared === '1' ? '' : (tc || '');
+    cfg.fontFamily = document.getElementById('setFont_' + key)?.value || '';
+    const fs = document.getElementById('setFontSizeWin_' + key)?.value;
+    cfg.fontSize = fs ? Math.min(28, Math.max(10, Number(fs) || 0)) || '' : '';
+    // textureData is set by file picker handler
+  }
+
+  async function openSettings() {
+    let conn = { serviceUrl:'', effectiveUrl:'', serviceConfig:'', opencodeBin:'', port:'' };
+    try { conn = await (await fetch('/config/connection')).json(); } catch (_) {}
+    const refreshOptions = [
+      [10000,'10 сек'],[30000,'30 сек'],[60000,'1 мин'],[120000,'2 мин'],[300000,'5 мин'],[600000,'10 мин']
+    ].map(([v,l]) => `<option value="${v}" ${Number(state.dash.refreshMs)===v?'selected':''}>${l}</option>`).join('');
+    const intervalOptions = [['1m','1 мин'],['1h','1 час'],['1d','1 день'],['1M','1 месяц']]
+      .map(([v,l]) => `<option value="${v}" ${state.dash.interval===v?'selected':''}>${l}</option>`).join('');
+    const parts = splitPair(state.dash.pair || 'LUNCUSDT');
+    const panels = {
+      sidebar: !els.app.classList.contains('sidebar-hidden'),
+      inspector: !els.app.classList.contains('inspector-hidden'),
+      top: !els.limitBar.classList.contains('hidden'),
+      dash: !els.dashboardPanel.classList.contains('hidden')
+    };
+    openDialog({
+      title: 'Настройки',
+      body: `
+        <div class="settings-tabs" id="settingsTabs">
+          <button type="button" class="settings-tab active" data-set-tab="topics" title="Настройки окна тем">Темы</button>
+          <button type="button" class="settings-tab" data-set-tab="chat" title="Настройки чата">Чат</button>
+          <button type="button" class="settings-tab" data-set-tab="insp" title="Настройки окна хода работы">Ход работы</button>
+          <button type="button" class="settings-tab" data-set-tab="top" title="Настройки верхней панели">Верхнее</button>
+          <button type="button" class="settings-tab" data-set-tab="bottom" title="Настройки нижней панели">Нижнее</button>
+          <button type="button" class="settings-tab" data-set-tab="conn" title="Настройки подключения к ИИ">Подключение</button>
+          <button type="button" class="settings-tab" data-set-tab="about" title="Информация о программе">О программе</button>
+        </div>
+        <div class="settings-pane active" data-set-pane="topics">
+          <label class="settings-row settings-check"><span>Показывать окно тем</span><input id="setShowSidebar" type="checkbox" ${panels.sidebar?'checked':''}></label>
+          ${windowSettingsFields('topics', 'окно тем')}
+        </div>
+        <div class="settings-pane" data-set-pane="chat">
+          <label class="settings-row"><span>Размер шрифта чата (px)</span><input class="modal-input settings-input" id="setFontSize" type="number" min="12" max="22" value="${escapeHtml(String(state.settings.chatFontSize || 15))}"></label>
+          <label class="settings-row"><span>Маркер AI WorkStation</span>
+            <div class="settings-marker-wrap">
+              <select class="modal-input settings-input" id="setEvaMarker">
+                ${[['●','Круг'],['■','Квадрат'],['▲','Треугольник'],['★','Звёздочка'],['/','Слеш'],['#','Решётка']].map(([v,l])=>`<option value="${v}" ${state.settings.evaMarker===v?'selected':''}>${l} (${v})</option>`).join('')}
+              </select>
+              <input class="settings-color" id="setEvaMarkerColor" type="color" value="${escapeHtml(state.settings.evaMarkerColor || '#3dff8a')}">
+            </div>
+          </label>
+          <label class="settings-row"><span>Маркер ваших вопросов</span>
+            <div class="settings-marker-wrap">
+              <select class="modal-input settings-input" id="setUserMarker">
+                ${[['●','Круг'],['■','Квадрат'],['▲','Треугольник'],['★','Звёздочка'],['/','Слеш'],['#','Решётка']].map(([v,l])=>`<option value="${v}" ${state.settings.userMarker===v?'selected':''}>${l} (${v})</option>`).join('')}
+              </select>
+              <input class="settings-color" id="setUserMarkerColor" type="color" value="${escapeHtml(state.settings.userMarkerColor || '#4d8dff')}">
+            </div>
+          </label>
+          ${windowSettingsFields('chat', 'окно чата')}
+        </div>
+        <div class="settings-pane" data-set-pane="insp">
+          <label class="settings-row settings-check"><span>Показывать окно хода работы</span><input id="setShowInspector" type="checkbox" ${panels.inspector?'checked':''}></label>
+          ${windowSettingsFields('insp', 'окно хода работы')}
+        </div>
+        <div class="settings-pane" data-set-pane="top">
+          <label class="settings-row settings-check"><span>Показывать верхнее окно</span><input id="setShowTop" type="checkbox" ${panels.top?'checked':''}></label>
+          ${windowSettingsFields('top', 'верхнее окно')}
+        </div>
+        <div class="settings-pane" data-set-pane="bottom">
+          <label class="settings-row settings-check"><span>Показывать нижнее окно</span><input id="setShowDash" type="checkbox" ${panels.dash?'checked':''}></label>
+          <label class="settings-row"><span>Город погоды</span><input class="modal-input settings-input" id="setCity" type="text" value="${escapeHtml(state.dash.weatherCity || 'Екатеринбург')}"></label>
+          <label class="settings-row"><span>Крипто-пара</span>
+            <div class="settings-pair">
+              <input class="modal-input settings-input settings-pair-input" id="setPairBase" type="text" value="${escapeHtml(parts.base)}">
+              <span class="settings-sep">/</span>
+              <input class="modal-input settings-input settings-pair-input" id="setPairQuote" type="text" value="${escapeHtml(parts.quote)}">
+            </div>
+          </label>
+          <label class="settings-row"><span>Свеча графика</span><select class="modal-input settings-input" id="setInterval">${intervalOptions}</select></label>
+          <label class="settings-row"><span>Обновление графика</span><select class="modal-input settings-input" id="setRefresh">${refreshOptions}</select></label>
+          ${windowSettingsFields('bottom', 'нижнее окно')}
+        </div>
+        <div class="settings-pane" data-set-pane="conn">
+          <label class="settings-row"><span>Тип подключения</span>
+            <select class="modal-input settings-input" id="setProvider">
+              <option value="opencode" ${(conn.provider||'opencode')==='opencode'?'selected':''}>OpenCode (локальный сервис)</option>
+              <option value="openai" ${(conn.provider||'')==='openai'?'selected':''}>OpenAI-совместимый API</option>
+              <option value="custom" ${(conn.provider||'')==='custom'?'selected':''}>Другой HTTP API</option>
+            </select>
+          </label>
+          <label class="settings-row"><span>URL сервиса / API</span><input class="modal-input settings-input" id="setServiceUrl" type="text" placeholder="для OpenCode: авто (opencode service status)" value="${escapeHtml(conn.serviceUrl || '')}"></label>
+          <label class="settings-row"><span>API ключ / токен</span><input class="modal-input settings-input" id="setApiKey" type="password" placeholder="если требуется" value="${escapeHtml(conn.apiKey || '')}"></label>
+          <label class="settings-row"><span>Модель (ID)</span><input class="modal-input settings-input" id="setConnModel" type="text" placeholder="например gpt-4o-mini" value="${escapeHtml(conn.model || '')}"></label>
+          <div class="settings-row"><span>Текущий адрес</span><div class="settings-static" id="setConnEffective">${escapeHtml(conn.effectiveUrl || 'не найден')}</div></div>
+          <div class="settings-row"><span>Файл авторизации OpenCode</span><div class="settings-static">${escapeHtml(conn.serviceConfig || '')}</div></div>
+          <div class="settings-row"><span>Исполняемый файл OpenCode</span><div class="settings-static">${escapeHtml(conn.opencodeBin || '')}</div></div>
+          <div class="settings-row settings-row-actions"><span>Проверка</span><button type="button" class="secondary settings-reset-btn" id="setTestConn" title="Проверить подключение к сервису">Проверить подключение</button></div>
+          <div class="settings-hint" id="setConnStatus">OpenCode работает полностью (сессии, инструменты, SSE). Режимы OpenAI-совместимый/Другой HTTP API сохраняются и проверяются; для полного чата нужен OpenCode или OpenCode-совместимый API с тем же протоколом.</div>
+        </div>
+        <div class="settings-pane" data-set-pane="about">
+          <div class="about-block">
+            <div class="about-title"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
+            <div class="about-line"><span>Версия:</span> Ver 0.0.1a</div>
+            <div class="about-line"><span>Автор:</span> Adam Noue</div>
+            <div class="about-line"><span>Назначение:</span> локальная рабочая станция для работы с ИИ-агентами и чат-интерфейсами.</div>
+            <div class="about-line"><span>Подключение:</span> OpenCode (полная поддержка), а также настройки для OpenAI-совместимых/HTTP API.</div>
+            <div class="about-line"><span>Данные:</span> настройки и темы хранятся локально на компьютере пользователя.</div>
+            <div class="about-line"><span>Интерфейс:</span> темы, чат, ход работы, дашборд, календарь дел, график, настройка оформления окон.</div>
+          </div>
+        </div>
+        <div class="settings-common">
+          <button type="button" class="secondary settings-reset-btn" id="setResetUi" title="Сбросить настройки интерфейса">Сбросить настройки UI</button>
+        </div>`,
+      okText: 'Сохранить',
+      onOk: async () => {
+        const showSidebar = document.getElementById('setShowSidebar')?.checked;
+        const showInspector = document.getElementById('setShowInspector')?.checked;
+        const showTop = document.getElementById('setShowTop')?.checked;
+        const showDash = document.getElementById('setShowDash')?.checked;
+        sideSetHidden(!showSidebar);
+        insSetHidden(!showInspector);
+        topSetHidden(!showTop);
+        dashSetHidden(!showDash);
+
+        const chatFontSize = Math.min(22, Math.max(12, Number(document.getElementById('setFontSize')?.value) || 15));
+        state.settings.chatFontSize = chatFontSize;
+        state.settings.evaMarker = document.getElementById('setEvaMarker')?.value || '●';
+        state.settings.evaMarkerColor = document.getElementById('setEvaMarkerColor')?.value || '#3dff8a';
+        state.settings.userMarker = document.getElementById('setUserMarker')?.value || '■';
+        state.settings.userMarkerColor = document.getElementById('setUserMarkerColor')?.value || '#4d8dff';
+        for (const k of ['topics','chat','insp','top','bottom']) readWindowSettings(k);
+        saveSettings();
+
+        const city = (document.getElementById('setCity')?.value || '').trim() || 'Екатеринбург';
+        const base = (document.getElementById('setPairBase')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g,'') || 'LUNC';
+        const quote = (document.getElementById('setPairQuote')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g,'') || 'USDT';
+        const interval = document.getElementById('setInterval')?.value || '1h';
+        const refreshMs = Number(document.getElementById('setRefresh')?.value) || 120000;
+
+        state.dash.weatherCity = city;
+        try { localStorage.setItem('oc-chat-weather-city', city); } catch (_) {}
+        if (els.dashCity) els.dashCity.value = city;
+
+        state.dash.pair = base + quote;
+        if (els.dashPairBase) els.dashPairBase.value = base;
+        if (els.dashPairQuote) els.dashPairQuote.value = quote;
+        fitPairInput(els.dashPairBase); fitPairInput(els.dashPairQuote);
+        try { localStorage.setItem('oc-chat-pair', state.dash.pair); } catch (_) {}
+
+        state.dash.interval = interval;
+        if (els.dashInterval) els.dashInterval.value = interval;
+        try { localStorage.setItem('oc-chat-interval', interval); } catch (_) {}
+
+        state.dash.refreshMs = refreshMs;
+        if (els.dashRefresh) els.dashRefresh.value = String(refreshMs);
+        try { localStorage.setItem('oc-chat-refresh-ms', String(refreshMs)); } catch (_) {}
+
+        const provider = (document.getElementById('setProvider')?.value || 'opencode').trim();
+        const serviceUrl = (document.getElementById('setServiceUrl')?.value || '').trim();
+        const apiKey = (document.getElementById('setApiKey')?.value || '').trim();
+        const connModel = (document.getElementById('setConnModel')?.value || '').trim();
+        try { await fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider, serviceUrl, apiKey, model: connModel }) }); } catch (_) {}
+
+        loadWeather();
+        loadLunc();
+        scheduleLuncRefresh();
+        toast('Настройки сохранены');
+        return true;
+      }
+    });
+
+    els.modalBody.querySelectorAll('[data-set-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.setTab;
+        els.modalBody.querySelectorAll('[data-set-tab]').forEach(b => b.classList.toggle('active', b.dataset.setTab === tab));
+        els.modalBody.querySelectorAll('[data-set-pane]').forEach(p => p.classList.toggle('active', p.dataset.setPane === tab));
+      });
+    });
+    els.modalBody.querySelectorAll('[data-tex-pick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.texPick;
+        const inp = document.getElementById('setTexFile_' + key);
+        if (inp) inp.click();
+      });
+    });
+    els.modalBody.querySelectorAll('input[type="file"][id^="setTexFile_"]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const key = inp.id.replace('setTexFile_', '');
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (!state.settings.windows[key]) state.settings.windows[key] = {};
+          state.settings.windows[key].textureData = String(reader.result || '');
+          const sel = document.getElementById('setTex_' + key);
+          if (sel) sel.value = 'custom';
+          toast('Текстура загружена: ' + file.name);
+        };
+        reader.readAsDataURL(file);
+      });
+    });
+    els.modalBody.querySelectorAll('[data-clear-color]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.clearColor;
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.dataset.cleared = inp.dataset.cleared === '1' ? '' : '1';
+        inp.style.opacity = inp.dataset.cleared === '1' ? '0.35' : '';
+        btn.textContent = inp.dataset.cleared === '1' ? 'Сброшено' : 'Сброс';
+      });
+    });
+    els.modalBody.querySelectorAll('.settings-color').forEach(inp => {
+      inp.addEventListener('input', () => {
+        inp.dataset.cleared = '';
+        inp.style.opacity = '';
+        const btn = els.modalBody.querySelector(`[data-clear-color="${inp.id}"]`);
+        if (btn) btn.textContent = 'Сброс';
+      });
+    });
+
+    const testConnBtn = document.getElementById('setTestConn');
+    testConnBtn?.addEventListener('click', async () => {
+      const status = document.getElementById('setConnStatus');
+      const eff = document.getElementById('setConnEffective');
+      if (status) status.textContent = 'Проверка подключения...';
+      try {
+        const provider = (document.getElementById('setProvider')?.value || 'opencode').trim();
+        const serviceUrl = (document.getElementById('setServiceUrl')?.value || '').trim();
+        const apiKey = (document.getElementById('setApiKey')?.value || '').trim();
+        const connModel = (document.getElementById('setConnModel')?.value || '').trim();
+        await fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider, serviceUrl, apiKey, model: connModel }) });
+        const r = await fetch('/config/connection/test');
+        const d = await r.json();
+        if (eff) eff.textContent = d.url || 'не найден';
+        if (status) status.textContent = d.ok ? ('Подключение OK: ' + (d.url || '') + (d.health ? ' / ответ: ' + d.health : '')) : ('Ошибка подключения: ' + (d.error || 'неизвестно'));
+      } catch (e) {
+        if (status) status.textContent = 'Ошибка проверки: ' + e.message;
+      }
+    });
+
+    const resetBtn = document.getElementById('setResetUi');
+    resetBtn?.addEventListener('click', () => {
+      if (!confirm('Сбросить настройки интерфейса (город, пара, график, шрифт, панели)?')) return;
+      ['oc-chat-settings','oc-chat-weather-city','oc-chat-pair','oc-chat-interval','oc-chat-refresh-ms','oc-chat-ui-panels','oc-chat-sidebar-hidden','oc-chat-insp-hidden','oc-chat-dash-hidden','oc-chat-top-hidden'].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+      try { fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'opencode', serviceUrl:'', apiKey:'', model:'' }) }); } catch (_) {}
+      state.settings.chatFontSize = 15;
+      state.settings.evaMarker = '●';
+      state.settings.evaMarkerColor = '#3dff8a';
+      state.settings.userMarker = '■';
+      state.settings.userMarkerColor = '#4d8dff';
+      for (const k of Object.keys(state.settings.windows)) {
+        state.settings.windows[k] = { texture:'default', textureData:'', bgColor:'', textColor:'', fontFamily:'', fontSize:'' };
+      }
+      state.dash.weatherCity = 'Екатеринбург';
+      state.dash.pair = 'LUNCUSDT';
+      state.dash.interval = '1h';
+      state.dash.refreshMs = 120000;
+      applySettings();
+      sideSetHidden(false); insSetHidden(false); topSetHidden(false); dashSetHidden(false);
+      closeDialog();
+      initDashboard();
+      toast('Настройки интерфейса сброшены');
+    });
+  }
+  function dayTaskStatus(key) {
+    const list = (state.dash.tasks && state.dash.tasks[key]) || [];
+    if (!list.length) return '';
+    return list.every(t => t.done) ? 'done-all' : 'has-open';
+  }
+
+  function renderDayTasksHtml(key) {
+    const list = (state.dash.tasks && state.dash.tasks[key]) || [];
+    const items = list.map((t, i) => `
+      <label class="cal-task-item ${t.done ? 'is-done' : ''}">
+        <input type="checkbox" class="cal-task-check" data-task-key="${escapeHtml(key)}" data-task-id="${escapeHtml(t.id)}" ${t.done ? 'checked' : ''}>
+        <span class="cal-task-num">${i + 1}.</span>
+        <span class="cal-task-text">${escapeHtml(t.text)}</span>
+      </label>`).join('');
+    const empty = '<div class="cal-task-empty">Дел на этот день нет</div>';
+    return `
+      <div class="cal-task-list">${items || empty}</div>
+      <div class="cal-task-add">
+        <input class="modal-input cal-task-input" id="calTaskInput" type="text" maxlength="200" placeholder="Новое дело...">
+        <button type="button" class="primary cal-task-add-btn" id="calTaskAdd" data-task-add="${escapeHtml(key)}" title="Добавить дело">Ввод</button>
+      </div>`;
+  }
+
+  function openDayTasks(key, opts = {}) {
+    const d = new Date(key + 'T12:00:00');
+    const title = 'Дела на ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    openDialog({
+      title,
+      body: renderDayTasksHtml(key),
+      okText: 'Закрыть',
+      onOk: async () => true
+    });
+    const input = els.modalBody.querySelector('#calTaskInput');
+    if (input && opts.focus !== false) input.focus();
+  }
+
+  function renderCalendar() {
+    const m = state.dash.calMonth;
+    const year = m.getFullYear(), month = m.getMonth();
+    els.calTitle.textContent = m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+    const first = new Date(year, month, 1);
+    const offset = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const today = new Date();
+    let html = '';
+    for (let i = 0; i < offset; i++) html += '<span class="cal-cell empty"></span>';
+    for (let day = 1; day <= daysInMonth; day++) {
+      const key = calDateKey(year, month, day);
+      const isToday = year === today.getFullYear() && month === today.getMonth() && day === today.getDate();
+      const status = dayTaskStatus(key);
+      const cls = ['cal-cell', 'cal-day', isToday ? 'today' : '', status].filter(Boolean).join(' ');
+      html += `<button type="button" class="${cls}" data-cal-date="${escapeHtml(key)}" title="Открыть дела на ${escapeHtml(key)}">${day}</button>`;
+    }
+    els.calDays.innerHTML = html;
+  }
+
+  function weatherIcon(code) {
+    const c = Number(code);
+    if (c === 0) return '☀️';
+    if (c <= 2) return '🌤️';
+    if (c === 3) return '☁️';
+    if (c <= 48) return '🌫️';
+    if (c <= 57) return '🌦️';
+    if (c <= 67) return '🌧️';
+    if (c <= 77) return '❄️';
+    if (c <= 82) return '🌧️';
+    if (c <= 86) return '🌨️';
+    return '⛈️';
+  }
+
+  async function loadWeather() {
+    const city = state.dash.weatherCity;
+    try {
+      const res = await fetch('/widget/weather?city=' + encodeURIComponent(city));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const d = data.daily || {};
+      const times = d.time || [];
+      if (!times.length) { els.dashWeather.innerHTML = '<div class="dash-muted">Нет данных</div>'; return; }
+      els.dashCity.value = data.city || city;
+      els.dashWeather.innerHTML = times.map((t, i) => {
+        const dt = new Date(t + 'T12:00:00');
+        const label = dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+        const wd = dt.toLocaleDateString('ru-RU', { weekday: 'short' });
+        const hi = Math.round(d.temperature_2m_max?.[i] ?? 0);
+        const lo = Math.round(d.temperature_2m_min?.[i] ?? 0);
+        return `<div class="w-day" title="${escapeHtml(t)}">` +
+          `<span class="w-date">${escapeHtml(wd)} ${escapeHtml(label)}</span>` +
+          `<span class="w-icon">${weatherIcon(d.weather_code?.[i])}</span>` +
+          `<span class="w-temp"><b>${hi > 0 ? '+' : ''}${hi}°</b> <em>${lo > 0 ? '+' : ''}${lo}°</em></span></div>`;
+      }).join('');
+    } catch (_) {
+      els.dashWeather.innerHTML = '<div class="dash-muted">Погода недоступна</div>';
+    }
+  }
+
+  function drawLuncChart() {
+    const canvas = els.luncCanvas;
+    const candles = state.dash.candles;
+    if (!candles.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(160, Math.floor(rect.width || 320));
+    const h = Math.max(90, Math.floor(rect.height || 120));
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const shown = candles.slice(-48);
+    let min = Infinity, max = -Infinity;
+    for (const c of shown) {
+      const hi = Number(c[2]), lo = Number(c[3]);
+      if (hi > max) max = hi;
+      if (lo < min) min = lo;
+    }
+    const span = (max - min) || 1;
+    const padTop = 10, padBottom = 16;
+    const plotH = h - padTop - padBottom;
+    const y = (p) => padTop + (1 - (p - min) / span) * plotH;
+    ctx.strokeStyle = 'rgba(255,255,255,.09)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) {
+      const gy = padTop + plotH * i / 3;
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+    const step = w / shown.length;
+    const bodyW = Math.max(2, Math.min(9, step * 0.62));
+    shown.forEach((c, i) => {
+      const o = Number(c[1]), hi = Number(c[2]), lo = Number(c[3]), cl = Number(c[4]);
+      const cx = i * step + step / 2;
+      const up = cl >= o;
+      ctx.strokeStyle = ctx.fillStyle = up ? '#3dff8a' : '#e2555e';
+      ctx.beginPath(); ctx.moveTo(cx, y(hi)); ctx.lineTo(cx, y(lo)); ctx.stroke();
+      const top = y(Math.max(o, cl)), bot = y(Math.min(o, cl));
+      ctx.fillRect(cx - bodyW / 2, top, bodyW, Math.max(1, bot - top));
+    });
+    ctx.fillStyle = 'rgba(224,224,224,.65)';
+    ctx.font = '10px "Ubuntu Mono", monospace';
+    ctx.fillText(max.toPrecision(5), 2, 9);
+    ctx.fillText(min.toPrecision(5), 2, h - 3);
+  }
+
+  async function loadLunc() {
+    const symbol = (state.dash.pair || 'LUNCUSDT').toUpperCase();
+    const interval = state.dash.interval || '1h';
+    try {
+      const res = await fetch('/widget/lunc?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(interval));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const candles = data.candles || [];
+      state.dash.candles = candles;
+      if (candles.length) {
+        const last = Number(candles[candles.length - 1][4]);
+        const prev = Number(candles[Math.max(0, candles.length - 25)][4]);
+        const diff = prev ? ((last - prev) / prev) * 100 : 0;
+        const price = last >= 1 ? last.toFixed(4) : last.toFixed(8);
+        els.luncPrice.textContent = '$' + price + ' (' + (diff >= 0 ? '+' : '') + diff.toFixed(2) + '%)';
+        els.luncPrice.className = 'dash-price ' + (diff >= 0 ? 'up' : 'down');
+      } else {
+        els.luncPrice.textContent = 'нет данных';
+        els.luncPrice.className = 'dash-price';
+      }
+      drawLuncChart();
+    } catch (_) {
+      els.luncPrice.textContent = 'недоступно';
+      els.luncPrice.className = 'dash-price';
+    }
+  }
+
+  function scheduleLuncRefresh() {
+    if (state.dash.luncTimer) clearInterval(state.dash.luncTimer);
+    const ms = Math.min(600000, Math.max(10000, Number(state.dash.refreshMs) || 120000));
+    state.dash.refreshMs = ms;
+    state.dash.luncTimer = setInterval(loadLunc, ms);
+  }
+
+  function splitPair(pair) {
+    const p = (pair || 'LUNCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const quotes = ['USDT', 'USDC', 'USD', 'BTC', 'ETH', 'BNB', 'RUB'];
+    for (const q of quotes) {
+      if (p.endsWith(q) && p.length > q.length) return { base: p.slice(0, -q.length), quote: q };
+    }
+    if (p.length > 4) return { base: p.slice(0, -4), quote: p.slice(-4) };
+    return { base: p || 'LUNC', quote: 'USDT' };
+  }
+
+  function fitPairInput(el) {
+    if (!el) return;
+    const len = Math.max(3, (el.value || '').trim().length || 0);
+    el.style.width = (len + 1) + 'ch';
+  }
+
+  function initDashboard() {
+    try { state.dash.weatherCity = localStorage.getItem('oc-chat-weather-city') || 'Екатеринбург'; } catch (_) {}
+    try { state.dash.pair = (localStorage.getItem('oc-chat-pair') || 'LUNCUSDT').toUpperCase(); } catch (_) {}
+    try { state.dash.interval = localStorage.getItem('oc-chat-interval') || '1h'; } catch (_) {}
+    try { state.dash.refreshMs = Number(localStorage.getItem('oc-chat-refresh-ms')) || 120000; } catch (_) {}
+    loadCalTasks();
+    els.dashCity.value = state.dash.weatherCity;
+    const parts = splitPair(state.dash.pair);
+    if (els.dashPairBase) els.dashPairBase.value = parts.base;
+    if (els.dashPairQuote) els.dashPairQuote.value = parts.quote;
+    fitPairInput(els.dashPairBase);
+    fitPairInput(els.dashPairQuote);
+    if (els.dashInterval) els.dashInterval.value = state.dash.interval || '1h';
+    if (els.dashRefresh) els.dashRefresh.value = String(state.dash.refreshMs || 120000);
+    try { els.dashTz.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+    drawClock();
+    renderCalendar();
+    renderTodayTasks();
+    loadWeather();
+    loadLunc();
+    setInterval(drawClock, 1000);
+    setInterval(renderTodayTasks, 60000);
+    setInterval(loadWeather, 30 * 60 * 1000);
+    scheduleLuncRefresh();
+    if (window.ResizeObserver) new ResizeObserver(drawLuncChart).observe(els.luncCanvas);
+  }
+
+  /* ---------------- Attachments ---------------- */
+  function renderAttachments() {
+    els.attachList.innerHTML = state.attachments.map((a, i) => {
+      const icon = a.type.startsWith('image/')
+        ? `<img src="${escapeHtml(a.dataUrl)}" alt="">`
+        : '<span class="attach-doc">📎</span>';
+      return `<span class="attach-chip" data-idx="${i}">${icon}` +
+        `<span class="attach-name">${escapeHtml(a.name)}</span>` +
+        `<button type="button" class="attach-del" title="Убрать файл">×</button></span>`;
+    }).join('');
+    els.attachList.hidden = !state.attachments.length;
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addFiles(fileList) {
+    for (const file of Array.from(fileList || [])) {
+      if (file.size > 20 * 1024 * 1024) {
+        toast('Файл слишком большой (максимум 20 МБ): ' + file.name);
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        state.attachments.push({ name: file.name, type: file.type || '', size: file.size, dataUrl });
+      } catch (_) {
+        toast('Не удалось прочитать файл: ' + file.name);
+      }
+    }
+    renderAttachments();
+    syncSendButton();
+    els.input.focus();
+  }
+
+  /* ---------------- Emoji picker ---------------- */
+  const EMOJI_GROUPS = [
+    { name: 'Улыбки', items: ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','🙃','😉','😊','😇','🥰','😍','🤩','😘','😗','😋','😛','😜','🤪','🤨','🧐','🤓','😎','🥳','😏','😒','😞','😔','😟','😕','🙁','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','😶','😐','😑','😬','🙄','😴'] },
+    { name: 'Жесты', items: ['👍','👎','👌','✌️','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝️','👏','🙌','👐','🤲','🤝','🙏','✍️','💪','🫡','🫶','👋','🤚','🖐️','✋','🖖'] },
+    { name: 'Сердца', items: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝','✨','⭐','🌟','💫','🎉','🎊','🔥','💯'] },
+    { name: 'Природа', items: ['☀️','🌤️','⛅','☁️','🌧️','🌨️','❄️','⛈️','🌈','🌙','🌊','🌳','🌲','🌸','🌼','🌻','🌹','🍀','🍁','🍂','🐶','🐱','🦊','🐻','🐼','🦉','🦋','🐝'] },
+    { name: 'Еда', items: ['☕','🍵','🍺','🍷','🥂','🍽️','🍎','🍐','🍋','🍌','🍉','🍇','🍓','🫐','🍒','🍑','🥑','🥐','🍞','🧀','🍕','🍔','🌭','🍟','🍣','🍜','🍲','🍰','🎂','🍫','🍩'] },
+    { name: 'Символы', items: ['✅','❌','❗','❓','⚠️','💡','🔔','🔕','🔒','🔑','🔧','⚙️','📌','📎','📅','📊','📈','📉','💬','💭','🚀','⚡','🛠️','🧠','🤖','💻','🖥️','⌨️','🖱️','📱'] }
+  ];
+
+  function renderEmojiPicker() {
+    const tabs = EMOJI_GROUPS.map((g, i) =>
+      `<button type="button" class="emoji-tab${i === state.emojiCategory ? ' active' : ''}" data-cat="${i}">${escapeHtml(g.name)}</button>`
+    ).join('');
+    const items = EMOJI_GROUPS[state.emojiCategory].items.map((e) =>
+      `<button type="button" class="emoji-item" data-emoji="${e}" title="${e}">${e}</button>`
+    ).join('');
+    els.emojiPopover.innerHTML = `<div class="emoji-tabs">${tabs}</div><div class="emoji-grid">${items}</div>`;
+  }
+
+  function toggleEmojiPicker(show) {
+    const open = show === undefined ? els.emojiPopover.hidden : show;
+    if (open) renderEmojiPicker();
+    els.emojiPopover.hidden = !open;
+    els.emojiBtn.classList.toggle('active', open);
+  }
+
+  function insertEmoji(emoji) {
+    const input = els.input;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + emoji.length;
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+    syncSendButton();
+    input.focus();
+  }
+
+  /* ---------------- Choice cards ---------------- */
+  const PLUS_ICON = '+';
+  const PENDING_CHOICE = {
+    q: 'Пример: какой вариант выбрать?',
+    options: [
+      'Вариант 1 — зелёный',
+      'Вариант 2 — синий',
+      'Вариант 3 — оставить как есть'
+    ]
+  };
+
+  function showChoices(question, options) {
+    els.choiceBox.innerHTML =
+      `<div class="choice-head">${escapeHtml(question)}</div>` +
+      `<div class="choice-list">` +
+      options.map((o) =>
+        `<div class="choice-card"><button type="button" class="choice-plus" data-choice="${escapeHtml(o)}" title="Выбрать вариант">${PLUS_ICON}</button>` +
+        `<span class="choice-text">${escapeHtml(o)}</span></div>`
+      ).join('') +
+      `</div>`;
+    els.choiceBox.hidden = false;
+  }
+
+  function initChoices() {
+    let ask = false;
+    try { ask = localStorage.getItem('oc-chat-demo-choice') === 'ask'; } catch (_) {}
+    if (ask) showChoices(PENDING_CHOICE.q, PENDING_CHOICE.options);
+  }
+
+  /* ---------------- Init ---------------- */
+  function init() {
+    document.documentElement.dataset.theme = localStorage.getItem('oc-chat-theme') ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    try {
+      sideSetHidden(localStorage.getItem('oc-chat-sidebar-hidden') === '1');
+      insSetHidden(localStorage.getItem('oc-chat-insp-hidden') === '1');
+      dashSetHidden(localStorage.getItem('oc-chat-dash-hidden') === '1');
+      topSetHidden(localStorage.getItem('oc-chat-top-hidden') === '1');
+      insApplyFilter(localStorage.getItem('oc-chat-insp-filter') || 'all');
+    } catch (_) {}
+    insRenderMeta();
+    renderWelcome();
+    renderLimit();
+    loadLimits();
+    loadFreeModels();
+    async function bootTopics(attempt = 0) {
+      try {
+        await loadTopics();
+        await ensureGeneralTopic();
+        renderTopics();
+        let savedId = '';
+        try { savedId = localStorage.getItem('oc-chat-active-topic') || ''; } catch (_) {}
+        const target = (savedId && state.topics.some((t) => t.id === savedId)) ? savedId : state.generalId;
+        if (target) {
+          state.activeId = target;
+          renderTopics();
+          loadMessages(target).catch(() => {});
+          syncSessionState(target).catch(() => {});
+        }
+      } catch (e) {
+        if (attempt < 20) setTimeout(() => bootTopics(attempt + 1), 1000);
+      }
+    }
+    bootTopics();
+    setInterval(() => { drawLimitTimer(); insRenderMeta(); }, 1000);
+    setInterval(loadLimits, 60000);
+    setInterval(loadTopics, 15000);
+    setInterval(() => { if (state.activeId && !document.hidden) syncSessionState(state.activeId); }, 8000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      if (state.activeId) { syncSessionState(state.activeId); loadMessages(state.activeId).catch(() => {}); }
+      if (!state.eventSource || state.eventSource.readyState === 2) connectEvents();
+      loadLimits().catch(() => {});
+    });
+    window.addEventListener('online', () => { connectEvents(); if (state.activeId) syncSessionState(state.activeId); });
+    setInterval(() => {
+      if (!state.busy || !state.activeId) return;
+      // if busy too long without stream nodes changing, resync
+      if (!state._busySince) { state._busySince = Date.now(); return; }
+      if (Date.now() - state._busySince > 120000) {
+        syncSessionState(state.activeId);
+        state._busySince = Date.now();
+      }
+    }, 15000);
+    els.calDays.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cal-date]');
+      if (!btn) return;
+      openDayTasks(btn.dataset.calDate);
+    });
+    els.modalBody.addEventListener('click', (e) => {
+      const addBtn = e.target.closest('[data-task-add]');
+      if (addBtn) {
+        const key = addBtn.dataset.taskAdd;
+        const input = els.modalBody.querySelector('#calTaskInput');
+        const text = (input?.value || '').trim();
+        if (!text) { input?.focus(); return; }
+        const list = (state.dash.tasks[key] = state.dash.tasks[key] || []);
+        list.push({ id: 't' + Date.now() + Math.random().toString(16).slice(2), text, done: false });
+        saveCalTasks();
+        renderCalendar();
+        openDayTasks(key);
+        return;
+      }
+      const check = e.target.closest('.cal-task-check');
+      if (check) {
+        const key = check.dataset.taskKey;
+        const id = check.dataset.taskId;
+        const list = (state.dash.tasks[key] || []);
+        const task = list.find(t => t.id === id);
+        if (task) {
+          task.done = !!check.checked;
+          saveCalTasks();
+          renderCalendar();
+          const item = check.closest('.cal-task-item');
+          if (item) item.classList.toggle('is-done', task.done);
+        }
+      }
+    });
+    els.modalBody.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const input = e.target.closest('#calTaskInput');
+      if (!input) return;
+      e.preventDefault();
+      els.modalBody.querySelector('[data-task-add]')?.click();
+    });
+    loadSettings();
+    $('sideSettingsBtn')?.addEventListener('click', openSettings);
+    initDashboard();
+    initChoices();
+    connectEvents();
+    syncSendButton();
+    els.input.focus();
+  }
+  init();
+})();

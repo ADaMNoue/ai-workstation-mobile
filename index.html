@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI WorkStation</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Темы общения">
+      <div class="side-header">
+        <div class="side-title">
+          <span class="side-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span>
+        </div>
+        <div class="side-actions">
+          <button class="side-btn side-close" id="sideToggle" type="button" title="Скрыть панель тем">✕</button>
+        </div>
+      </div>
+      <div class="side-caption-row">
+        <div class="side-caption">Темы общения</div>
+        <div class="side-caption-actions">
+          <button class="side-caption-plus" id="sideSearchBtn" type="button" title="Поиск тем" aria-label="Поиск тем">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.8" fill="none" stroke="currentColor" stroke-width="2.8"/><path d="M15.2 15.2L20.5 20.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>
+          </button>
+          <button class="side-caption-plus" id="sideNewBtn" type="button" title="Новая тема" aria-label="Новая тема">+</button>
+        </div>
+      </div>
+      <div class="side-search-note" id="sideSearchNote" hidden>
+        <input class="side-search" id="sideSearch" type="search" placeholder="Поиск тем…" autocomplete="off" aria-label="Поиск тем">
+      </div>
+
+
+
+      <div class="side-scroll" id="sideScroll">
+        <div class="side-list" id="sideList">
+          <div class="side-empty">Загрузка тем…</div>
+        </div>
+      </div>
+
+
+      <div class="side-today" id="sideToday">
+        <div class="side-today-date" id="sideTodayDate"></div>
+        <div class="side-today-tasks" id="sideTodayTasks"></div>
+      </div>
+      <div class="side-about">
+        <div class="side-about-line"></div>
+        <div class="side-about-name"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</div>
+        <div class="side-about-author">Author: Adam Noue</div>
+        <div class="side-about-version">Ver 0.0.1a</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="limit-bar" id="limitBar" title="Обновить данные о лимите">
+        <div class="limit-left" id="limitOverall">
+          <span class="limit-box">Лимиты агентов</span>
+        </div>
+        <div class="limit-right limit-badges" id="limitBadges"></div>
+      </div>
+
+      <div class="chat-scroll" id="chatScroll">
+        <div class="chat-container" id="chatContainer">
+          <section class="chat-zone chat-zone-assistant">
+            <div class="chat-zone-head"><span class="zone-brand"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span> Ответы</div>
+            <div class="chat-zone-body" id="chatZoneAssistant"></div>
+            <div class="choice-box" id="choiceBox" hidden></div>
+          </section>
+          <section class="chat-zone chat-zone-user">
+            <div class="chat-zone-head"><span class="zone-user-brand">Ваши</span> вопросы</div>
+            <div class="chat-zone-body" id="chatZoneUser"></div>
+          </section>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer-row">
+          <div class="typing-indicator" id="typingIndicator" hidden aria-label="AI WorkStation печатает">
+            <i class="c1"></i><i class="c2"></i><i class="c3"></i>
+            <i class="c8"></i><i class="c9"></i><i class="c4"></i>
+            <i class="c7"></i><i class="c6"></i><i class="c5"></i>
+          </div>
+          <div class="emoji-anchor">
+            <button class="emoji-btn" id="emojiBtn" type="button" title="Выбрать смайлик" aria-label="Выбрать смайлик">
+              <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                <circle cx="12.5" cy="14.5" r="1.8" fill="#ffffff"/>
+                <circle cx="23.5" cy="14.5" r="1.8" fill="#ffffff"/>
+                <path d="M10.5 22.5c2.2 3.6 5 5.1 7.5 5.1s5.3-1.5 7.5-5.1" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <div class="emoji-popover" id="emojiPopover" hidden></div>
+          </div>
+          <div class="composer" id="composer">
+            <div class="attach-list" id="attachList" hidden></div>
+            <textarea id="input" rows="1" autocapitalize="sentences"></textarea>
+            <div class="composer-bar">
+              <button class="send-btn" id="sendBtn" title="Отправить">
+                <svg viewBox="0 0 24 24" width="24" height="24"><polygon points="21,12 3,3 3,21" fill="currentColor" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </div>
+          <span class="stop-label" id="stopLabel" hidden>СТОП</span>
+          <button class="stop-btn" id="stopBtn" type="button" title="Остановить текущую работу AI WorkStation" hidden>
+            <svg class="stop-ring" viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+              <rect class="sq s1" x="1" y="1" width="4" height="4"/><rect class="sq s2" x="7" y="1" width="4" height="4"/><rect class="sq s3" x="13" y="1" width="4" height="4"/><rect class="sq s4" x="19" y="1" width="4" height="4"/><rect class="sq s5" x="25" y="1" width="4" height="4"/><rect class="sq s6" x="31" y="1" width="4" height="4"/>
+              <rect class="sq s7" x="31" y="7" width="4" height="4"/><rect class="sq s8" x="31" y="13" width="4" height="4"/><rect class="sq s9" x="31" y="19" width="4" height="4"/><rect class="sq s10" x="31" y="25" width="4" height="4"/>
+              <rect class="sq s11" x="31" y="31" width="4" height="4"/><rect class="sq s12" x="25" y="31" width="4" height="4"/><rect class="sq s13" x="19" y="31" width="4" height="4"/><rect class="sq s14" x="13" y="31" width="4" height="4"/><rect class="sq s15" x="7" y="31" width="4" height="4"/><rect class="sq s16" x="1" y="31" width="4" height="4"/>
+              <rect class="sq s17" x="1" y="25" width="4" height="4"/><rect class="sq s18" x="1" y="19" width="4" height="4"/><rect class="sq s19" x="1" y="13" width="4" height="4"/><rect class="sq s20" x="1" y="7" width="4" height="4"/>
+              <rect x="12" y="12" width="12" height="12" rx="1" fill="currentColor"/>
+            </svg>
+          </button>
+          <button class="attach-btn" id="attachBtn" type="button" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл">
+            <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+              <circle cx="18" cy="18" r="16" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+              <path d="M18 9.5v17M9.5 18h17" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <input type="file" id="fileInput" multiple hidden>
+        </div>
+      </div>
+
+      <div class="bottom-panel" id="bottomPanel" aria-label="Панель быстрых действий">
+        <div class="bottom-info">
+          <span class="bottom-badge"><span class="brand-emblem brand-emblem-sm" aria-hidden="true"><span></span><span></span></span>AI WorkStation</span>
+          <span class="bottom-topic" id="bottomTopic">Тема: —</span>
+        </div>
+        <div class="bottom-actions">
+          <button class="bottom-btn bottom-btn-white" id="sideSettingsBtn" type="button" title="Открыть общие настройки">⚙ Общие настройки</button>
+          <button class="bottom-btn" id="bottomTopics" type="button" title="Показать/скрыть панель тем">◧ Темы</button>
+          <button class="bottom-btn" id="bottomInspector" type="button" title="Показать/скрыть панель хода работы"><span class="btn-arrow">⚙</span> Ход работы</button>
+          <button class="bottom-btn" id="bottomTop" type="button" title="Показать/скрыть верхнюю панель лимитов"><span class="btn-arrow">⬆</span> Верхняя панель</button>
+          <button class="bottom-btn" id="bottomDash" type="button" title="Показать/скрыть нижнюю панель"><span class="btn-arrow">⬇</span> Нижняя панель</button>
+        </div>
+      </div>
+
+      <div class="dashboard-panel" id="dashboardPanel" aria-label="Время, погода, календарь и график LUNC/USD">
+        <section class="dash-card dash-time">
+          <div class="dash-head"><span>Время</span><span class="dash-tz" id="dashTz"></span></div>
+          <div class="dash-clock" id="dashClock">--:--:--</div>
+          <div class="dash-date" id="dashDate">—</div>
+        </section>
+
+        <section class="dash-card dash-weather">
+          <div class="dash-head">
+            <span>Погода на 10 дней</span>
+            <input class="dash-city" id="dashCity" type="text" placeholder="Город" aria-label="Город для погоды">
+          </div>
+          <div class="dash-weather-grid" id="dashWeather"><div class="dash-muted">Загрузка…</div></div>
+        </section>
+
+        <section class="dash-card dash-calendar">
+          <div class="dash-head">
+            <button class="dash-nav" id="calPrev" type="button" title="Предыдущий месяц">‹</button>
+            <span id="calTitle">—</span>
+            <button class="dash-nav" id="calNext" type="button" title="Следующий месяц">›</button>
+          </div>
+          <div class="cal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+          <div class="cal-days" id="calDays"></div>
+        </section>
+
+        <section class="dash-card dash-chart">
+          <div class="dash-head">
+            <span class="dash-chart-controls">
+              <span class="dash-pair-wrap" aria-label="Крипто-пара Binance">
+                <input class="dash-pair" id="dashPairBase" type="text" value="LUNC" aria-label="Базовая монета" title="Монета, например BTC">
+                <span class="dash-pair-sep">/</span>
+                <input class="dash-pair dash-pair-quote" id="dashPairQuote" type="text" value="USDT" aria-label="Котируемая монета" title="Валюта, например USDT">
+              </span>
+              <select class="dash-select" id="dashInterval" aria-label="Интервал свечи">
+                <option value="1m">1 мин</option>
+                <option value="1h" selected>1 час</option>
+                <option value="1d">1 день</option>
+                <option value="1M">1 месяц</option>
+              </select>
+              <select class="dash-select" id="dashRefresh" aria-label="Обновление графика">
+                <option value="10000">10 сек</option>
+                <option value="30000">30 сек</option>
+                <option value="60000">1 мин</option>
+                <option value="120000" selected>2 мин</option>
+                <option value="300000">5 мин</option>
+                <option value="600000">10 мин</option>
+              </select>
+            </span>
+            <span class="dash-price" id="luncPrice">—</span>
+          </div>
+          <canvas id="luncCanvas" aria-label="Свечной график крипто-пары"></canvas>
+        </section>
+      </div>
+    </main>
+
+    <aside class="inspector" id="inspector" aria-label="Ход работы агента">
+      <div class="insp-header">
+        <div class="insp-title">
+          <span class="insp-dot" id="inspDot"></span>
+          <span>Ход работы</span>
+        </div>
+        <div class="insp-actions">
+          <button class="insp-btn" id="inspClear" type="button" title="Очистить журнал">Очистить</button>
+          <button class="insp-btn insp-close" id="inspToggle" type="button" title="Скрыть панель">✕</button>
+        </div>
+      </div>
+
+      <div class="insp-meta">
+        <div class="insp-meta-row">
+          <span class="insp-status" id="inspStatus">Ожидание</span>
+          <span class="insp-clock" id="inspClock"></span>
+        </div>
+        <div class="insp-meta-sub" id="inspDetails">Мысли, инструменты и события появятся здесь</div>
+      </div>
+
+      <div class="insp-filters" id="inspFilters">
+        <button class="insp-chip active" type="button" data-filter="all" title="Показать все события">Всё</button>
+        <button class="insp-chip" type="button" data-filter="reasoning" title="Показать размышления">Мысли</button>
+        <button class="insp-chip" type="button" data-filter="tool" title="Показать вызовы инструментов">Инструменты</button>
+        <button class="insp-chip" type="button" data-filter="service" title="Показать служебные события">Служба</button>
+      </div>
+
+      <div class="insp-scroll" id="inspScroll">
+        <div class="insp-body" id="inspBody">
+          <div class="insp-empty">Здесь появятся размышления, вызовы инструментов и служебные события</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <button class="side-reopen" id="sideReopen" type="button" title="Показать темы общения">◧ Темы</button>
+  <button class="insp-reopen" id="inspReopen" type="button" title="Показать панель хода работы">Ход работы ◧</button>
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-title" id="modalTitle"></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="modalCancel" type="button" title="Отменить и закрыть">Отмена</button>
+        <button class="modal-btn primary" id="modalOk" type="button" title="Подтвердить действие">Сохранить</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
