@@ -2250,8 +2250,10 @@
   els.bottomInspector?.addEventListener('click', () => insSetHidden(!els.app.classList.contains('inspector-hidden')));
   els.bottomTop?.addEventListener('click', () => topSetHidden(!els.limitBar.classList.contains('hidden')));
   els.bottomDash?.addEventListener('click', () => dashSetHidden(!els.dashboardPanel.classList.contains('widgets-off')));
+  let suppressTabClick = false;
   document.querySelectorAll('.widget-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (suppressTabClick) return;
       if (!els.dashboardPanel || els.dashboardPanel.classList.contains('widgets-off')) return;
       const name = btn.dataset.widgetTab;
       const panel = btn.closest('.widget-panel');
@@ -3284,6 +3286,95 @@
     el.style.width = (len + 1) + 'ch';
   }
 
+  /* ---------------- Widget tab ordering & drag ---------------- */
+  const WIDGET_TAB_ORDER_KEY = 'aiws-tab-order';
+  function getWidgetTabNames() {
+    return Array.from(document.querySelectorAll('.widget-panel'))
+      .map((p) => p.dataset.widgetPanel)
+      .filter(Boolean);
+  }
+  function getWidgetTabOrder() {
+    const names = getWidgetTabNames();
+    let saved = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(WIDGET_TAB_ORDER_KEY) || '[]');
+      if (Array.isArray(raw)) saved = raw;
+    } catch (_) {}
+    const order = saved.filter((n) => names.includes(n));
+    for (const n of names) if (!order.includes(n)) order.push(n);
+    return order;
+  }
+  function saveWidgetTabOrder(order) {
+    try { localStorage.setItem(WIDGET_TAB_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
+  }
+  function applyWidgetTabOrder(order) {
+    const names = getWidgetTabNames();
+    const count = names.length || 1;
+    document.documentElement.style.setProperty('--widget-tab-count', String(count));
+    order.forEach((name, idx) => {
+      const panel = document.querySelector(`.widget-panel[data-widget-panel="${name}"]`);
+      const tab = panel?.querySelector('.widget-tab');
+      if (!tab) return;
+      tab.style.setProperty('--tab-index', String(idx));
+      tab.classList.toggle('tab-first', idx === 0);
+      tab.classList.toggle('tab-last', idx === count - 1);
+    });
+  }
+  function initWidgetTabDrag() {
+    applyWidgetTabOrder(getWidgetTabOrder());
+    const tabs = Array.from(document.querySelectorAll('.widget-tab'));
+    let drag = null;
+    tabs.forEach((tab) => {
+      const panel = tab.closest('.widget-panel');
+      const name = panel?.dataset.widgetPanel;
+      if (!name) return;
+      tab.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        drag = { tab, name, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, dragging: false };
+      });
+      tab.addEventListener('pointermove', (e) => {
+        if (!drag || drag.tab !== tab || e.pointerId !== drag.pointerId) return;
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (!drag.dragging && Math.hypot(dx, dy) > 7) {
+          drag.dragging = true;
+          tab.classList.add('dragging');
+          document.body.classList.add('widget-tab-reordering');
+          try { tab.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        if (!drag.dragging) return;
+        e.preventDefault();
+        const current = getWidgetTabOrder();
+        const from = current.indexOf(drag.name);
+        const vw = window.innerWidth || document.documentElement.clientWidth || 1;
+        const slot = Math.floor(Math.max(0, Math.min(0.999999, e.clientX / vw)) * current.length);
+        const target = Math.max(0, Math.min(current.length - 1, slot));
+        if (from >= 0 && target !== from) {
+          current.splice(from, 1);
+          current.splice(target, 0, drag.name);
+          applyWidgetTabOrder(current);
+          saveWidgetTabOrder(current);
+        }
+      });
+      const endDrag = (e) => {
+        if (!drag || drag.tab !== tab || (e.pointerId !== undefined && e.pointerId !== drag.pointerId)) return;
+        const wasDrag = drag.dragging;
+        drag = null;
+        tab.classList.remove('dragging');
+        document.body.classList.remove('widget-tab-reordering');
+        try {
+          if (e.pointerId !== undefined && tab.hasPointerCapture?.(e.pointerId)) tab.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+        if (wasDrag) {
+          suppressTabClick = true;
+          setTimeout(() => { suppressTabClick = false; }, 350);
+        }
+      };
+      tab.addEventListener('pointerup', endDrag);
+      tab.addEventListener('pointercancel', endDrag);
+    });
+  }
+
   /* ---------------- Calculator ---------------- */
   function initCalculator() {
     const display = document.getElementById('calcDisplay');
@@ -3783,6 +3874,7 @@
     loadSettings();
     loadAgents().then(() => { if (els.chatZoneAssistant?.querySelector('.welcome')) renderWelcome(); });
     $('sideSettingsBtn')?.addEventListener('click', openSettings);
+    initWidgetTabDrag();
     renderLanguageUi();
     initCalculator();
     initPrNotifications();
