@@ -245,7 +245,7 @@ def get_cbr_rates():
             raw = json.loads(resp.read().decode("utf-8", errors="replace"))
         valute = raw.get("Valute") or {}
         rates = {}
-        for code in ("CNY", "USD"):
+        for code in ("CNY", "USD", "EUR", "JPY"):
             item = valute.get(code) or {}
             value = float(item.get("Value"))
             nominal = float(item.get("Nominal") or 1) or 1.0
@@ -512,12 +512,15 @@ class Handler(BaseHTTPRequestHandler):
             stats = {
                 "cost": cost_rub,
                 "cost_original": cost_raw,
+                "cost_original_currency": "USD",
                 "cost_rate": cost_rate,
                 "currency": "RUB" if cost_rate else "USD",
                 "cost_day": conv_cost(cost_day_raw),
                 "cost_week": conv_cost(cost_week_raw),
                 "cost_day_original": cost_day_raw,
                 "cost_week_original": cost_week_raw,
+                "cost_day_original_currency": "USD",
+                "cost_week_original_currency": "USD",
                 "sessions": s.get("sessions"),
                 "prompts": s.get("prompts"),
                 "steps": s.get("steps"),
@@ -554,11 +557,17 @@ class Handler(BaseHTTPRequestHandler):
                     if info:
                         cur = info.get("currency") or "CNY"
                         total_raw = info.get("total_balance")
+                        try:
+                            original_total = float(total_raw)
+                        except Exception:
+                            original_total = total_raw
                         entry = {
                             "provider": "deepseek",
                             "label": c.get("label") or providers.get("deepseek") or "DeepSeek",
                             "currency": cur,
                             "total": total_raw,
+                            "original_currency": cur,
+                            "original_total": original_total,
                             "available": bool(b.get("is_available")),
                         }
                         if cur == "CNY":
@@ -593,12 +602,20 @@ class Handler(BaseHTTPRequestHandler):
                 _limits_cache["models"] = list(models)
             elif _limits_cache.get("models"):
                 models = list(_limits_cache["models"])
+        rates = {"RUB": 1.0}
+        try:
+            for code, value in (get_cbr_rates() or {}).items():
+                if code and value:
+                    rates[code] = round(float(value), 6)
+        except Exception:
+            pass
         return self._send(200, json.dumps({
             "ok": True,
             "activeModel": active,
             "models": models,
             "stats": stats,
             "balances": balances,
+            "rates": rates,
         }, ensure_ascii=False))
 
     def _widget_weather(self, query):

@@ -49,6 +49,32 @@
     zh: { name: '中文', short: 'ZH' },
     fr: { name: 'Français', short: 'FR' }
   };
+  const AIWS_LANG_CURRENCY = { ru: 'RUB', en: 'USD', de: 'EUR', ja: 'JPY', zh: 'CNY', fr: 'EUR' };
+  const AIWS_CURRENCY_SYMBOL = { RUB: '₽', USD: '$', EUR: '€', CNY: '¥', JPY: '¥' };
+  function limitCurrencyRates(data) {
+    const rates = { RUB: 1 };
+    const src = data && data.rates && typeof data.rates === 'object' ? data.rates : {};
+    Object.keys(src).forEach((key) => {
+      const value = Number(src[key]);
+      if (Number.isFinite(value) && value > 0) rates[String(key).toUpperCase()] = value;
+    });
+    return rates;
+  }
+  function convertCurrency(amount, from, to, rates) {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return null;
+    const f = String(from || '').toUpperCase();
+    const t = String(to || '').toUpperCase();
+    if (!f || !t) return null;
+    if (f === t) return value;
+    const rf = f === 'RUB' ? 1 : rates[f];
+    const rt = t === 'RUB' ? 1 : rates[t];
+    if (!rf || !rt) return null;
+    return value * rf / rt;
+  }
+  function currencySymbol(code) {
+    return AIWS_CURRENCY_SYMBOL[String(code || '').toUpperCase()] || '';
+  }
   const I18N_REPLACEMENTS = {};
   const I18N_ATTR_APPLIED = new WeakMap();
   function escapeRegExp(s) {
@@ -2011,6 +2037,11 @@
     const providerName = active ? (active.provider || providerID) : '';
     const modelName = active ? (active.name || active.modelID || '') : '';
     const letter = (providerName || providerID || modelName || '?').trim().charAt(0).toUpperCase();
+    const targetCurrency = AIWS_LANG_CURRENCY[AIWS_LANG] || 'RUB';
+    const rates = limitCurrencyRates(data);
+    const fmtAmount = (value, cur) => Number(value).toLocaleString(LOCALE, {
+      maximumFractionDigits: String(cur || '').toUpperCase() === 'JPY' ? 0 : 2
+    });
 
     let primaryHtml = '';
     if (active && active.free) {
@@ -2029,14 +2060,34 @@
         `<span class="limit-badge-label">Лимит</span><b>${escapeHtml(value)}</b></span>`;
     } else {
       primaryHtml = balances.map((b) => {
-        const sym = b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency === 'RUB' ? '₽' : ''));
-        const total = Number(b.total);
-        const value = Number.isFinite(total) ? total.toLocaleString(LOCALE, { maximumFractionDigits: 2 }) : (b.total ?? '—');
-        const cls = b.available === false ? ' danger' : '';
-        const orig = (b.currency === 'RUB' && b.total_original != null)
-          ? ` (¥${Number(b.total_original).toLocaleString(LOCALE, { maximumFractionDigits: 2 })}${b.rate ? ' · курс ' + Number(b.rate).toFixed(4) : ''})`
-          : '';
+        const legacyOriginal = (b.currency === 'RUB' && b.total_original != null && b.rate) ? 'CNY' : '';
+        const originalCur = String(b.original_currency || legacyOriginal || b.currency || '').toUpperCase();
+        let originalAmount = (b.original_total != null)
+          ? Number(b.original_total)
+          : (b.total_original != null ? Number(b.total_original) : Number(b.total));
+        if (!Number.isFinite(originalAmount)) originalAmount = Number(b.total);
+        let shownCur = originalCur;
+        let shownAmount = originalAmount;
+        const converted = convertCurrency(originalAmount, originalCur, targetCurrency, rates);
+        if (converted != null) {
+          shownAmount = converted;
+          shownCur = targetCurrency;
+        } else {
+          const fallbackAmount = Number(b.total);
+          if (Number.isFinite(fallbackAmount)) {
+            shownAmount = fallbackAmount;
+            shownCur = String(b.currency || originalCur || targetCurrency).toUpperCase();
+          }
+        }
+        const sym = currencySymbol(shownCur);
+        const value = Number.isFinite(shownAmount) ? fmtAmount(shownAmount, shownCur) : (b.total ?? '—');
         const money = sym ? `${value} ${sym}` : `${value}`;
+        const cls = b.available === false ? ' danger' : '';
+        const origSym = currencySymbol(originalCur);
+        const origText = Number.isFinite(originalAmount) ? fmtAmount(originalAmount, originalCur) : '';
+        const orig = (originalCur && shownCur && originalCur !== shownCur && origText)
+          ? ` (${origSym}${origText})`
+          : '';
         const title = `Баланс ${b.label || b.provider || ''}: ${money}${orig}${b.available === false ? ' · недоступен' : ''}`;
         return `<span class="model-badge limit-balance-badge${cls}" title="${escapeHtml(title)}">` +
           `<span class="limit-badge-label">Баланс</span><b>${escapeHtml(money)}</b></span>`;
@@ -2048,18 +2099,31 @@
       const tok = stats.tokens || {};
       const totalTok = (Number(tok.input) || 0) + (Number(tok.output) || 0) +
         (Number(tok.reasoning) || 0) + (Number(tok.cache_read) || 0);
-      const cost = Number(stats.cost);
-      const isRub = stats.currency === 'RUB';
-      const curSym = isRub ? '₽' : '$';
-      const fmtMoney = (v) => `${Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${curSym}`;
+      const sourceCostCur = String(stats.cost_original_currency || 'USD').toUpperCase();
+      const sourceCost = stats.cost_original != null ? Number(stats.cost_original) : Number(stats.cost);
+      const convertedCost = convertCurrency(sourceCost, sourceCostCur, targetCurrency, rates);
+      const isConverted = convertedCost != null;
+      const cost = isConverted ? convertedCost : Number(stats.cost);
+      const statCur = isConverted ? targetCurrency : String(stats.currency || 'RUB').toUpperCase();
+      const curSym = currencySymbol(statCur) || (statCur === 'RUB' ? '₽' : '$');
+      const fmtMoney = (v) => `${Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: statCur === 'JPY' ? 0 : 2 })} ${curSym}`;
       const costStr = fmtMoney(cost);
       const fmtK = (v) => (Number(v) / 1000).toFixed(1) + 'к';
-      const dayK = fmtK(stats.cost_day ?? 0);
-      const weekK = fmtK(stats.cost_week ?? 0);
-      const dayStr = stats.cost_day != null ? fmtMoney(stats.cost_day) : '—';
-      const weekStr = stats.cost_week != null ? fmtMoney(stats.cost_week) : '—';
-      const orig = isRub && stats.cost_original != null
-        ? ` ($${Number(stats.cost_original).toFixed(4)}${stats.cost_rate ? ' · курс ' + Number(stats.cost_rate).toFixed(4) : ''})`
+      const convertPart = (origValue, fallbackValue) => {
+        if (origValue != null) {
+          const v = convertCurrency(origValue, sourceCostCur, targetCurrency, rates);
+          if (v != null) return v;
+        }
+        return fallbackValue != null ? Number(fallbackValue) : null;
+      };
+      const dayVal = convertPart(stats.cost_day_original, stats.cost_day);
+      const weekVal = convertPart(stats.cost_week_original, stats.cost_week);
+      const dayK = fmtK(dayVal ?? 0);
+      const weekK = fmtK(weekVal ?? 0);
+      const dayStr = dayVal != null ? fmtMoney(dayVal) : '—';
+      const weekStr = weekVal != null ? fmtMoney(weekVal) : '—';
+      const orig = (isConverted && stats.cost_original != null && sourceCostCur !== statCur)
+        ? ` (${currencySymbol(sourceCostCur)}${Number(stats.cost_original).toFixed(4)})`
         : '';
       const title = `Расход за период: ${costStr}${orig} · токенов: ${formatCompactNum(totalTok)}` +
         ` · день: ${dayStr} · неделя: ${weekStr}` +
