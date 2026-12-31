@@ -5,10 +5,13 @@
 # including its SSE event stream.
 import base64
 import datetime
+import hashlib
+import hmac
 import http.client
 import json
 import mimetypes
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -34,8 +37,25 @@ def find_opencode_bin():
 
 OPENCODE_BIN = find_opencode_bin()
 SERVICE_CONFIG = os.path.join(HOME, ".config", "opencode", "service.json")
-CHAT_CONFIG = os.path.join(BASE_DIR, "chat-config.json")
 PORT = int(os.environ.get("OPENCODE_CHAT_PORT", "8741"))
+TOKEN_DIR = os.path.join(HOME, ".cache", "ai-workstation-mobile")
+TOKEN_FILE = os.path.join(TOKEN_DIR, "token")
+AUTH_TOKEN = ""
+
+
+def create_auth_token():
+    global AUTH_TOKEN
+    AUTH_TOKEN = secrets.token_urlsafe(32)
+    try:
+        os.makedirs(TOKEN_DIR, exist_ok=True)
+        tmp = TOKEN_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(AUTH_TOKEN)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, TOKEN_FILE)
+    except Exception as exc:
+        print(f"cannot write token file: {exc}", file=sys.stderr)
+    return AUTH_TOKEN
 
 _service_url = os.environ.get("OPENCODE_SERVICE_URL")
 _service_url_ts = 0
@@ -101,17 +121,6 @@ def ensure_opencode_service(force=False):
         return get_service_url(force=True)
 
 
-def load_chat_config():
-    try:
-        with open(CHAT_CONFIG, "r", encoding="utf-8") as f:
-            return json.load(f) or {}
-    except Exception:
-        return {}
-
-def save_chat_config(data):
-    with open(CHAT_CONFIG, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -125,12 +134,6 @@ MIME = {
 
 def get_service_url(force=False):
     global _service_url, _service_url_ts
-    cfg = load_chat_config()
-    override = (cfg.get("serviceUrl") or "").strip().rstrip("/")
-    if override:
-        _service_url = override
-        _service_url_ts = time.time()
-        return _service_url
     if _service_url and not force and time.time() - _service_url_ts < 20:
         return _service_url
     state_url, _ = read_service_state()
@@ -274,6 +277,22 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("OPENCODE_CHAT_DEBUG"):
             super().log_message(fmt, *args)
 
+    def _authorized(self, parsed):
+        values = [self.headers.get("X-AIWS-Token", "")]
+        cookie = self.headers.get("Cookie", "")
+        for part in cookie.split(";"):
+            part = part.strip()
+            if part.startswith("aiws_token="):
+                values.append(part[len("aiws_token="):])
+        qs = urllib.parse.parse_qs(parsed.query)
+        values.extend(qs.get("token", []))
+        for val in values:
+            if val and AUTH_TOKEN and hmac.compare_digest(val, AUTH_TOKEN):
+                if qs.get("token") and val in qs.get("token", []):
+                    self._set_auth_cookie = True
+                return True
+        return False
+
     def _send(self, status, body=b"", content_type="application/json; charset=utf-8", close=False):
         if isinstance(body, str):
             body = body.encode("utf-8")
@@ -281,6 +300,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_set_auth_cookie", False):
+            self.send_header("Set-Cookie", f"aiws_token={AUTH_TOKEN}; Path=/; HttpOnly; SameSite=Strict")
+            self._set_auth_cookie = False
         if close:
             self.send_header("Connection", "close")
             self.close_connection = True
@@ -630,6 +652,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if not self._authorized(parsed):
+            return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
         if path == "/ping":
             return self._send(200, b"ok", "text/plain; charset=utf-8")
         if path == "/widget/limits":
@@ -644,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._test_connection()
         if path == "/open-browser":
             try:
-                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/?token={urllib.parse.quote(AUTH_TOKEN)}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._send(200, json.dumps({"ok": True}))
             except Exception as exc:
                 return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
@@ -653,17 +677,11 @@ class Handler(BaseHTTPRequestHandler):
         return self._static(path)
 
     def _get_connection(self):
-        cfg = load_chat_config()
-        provider = (cfg.get("provider") or "opencode").strip() or "opencode"
-        override = (cfg.get("serviceUrl") or "").strip().rstrip("/")
-        effective = get_service_url(force=True) if provider == "opencode" else override
+        effective = get_service_url(force=True)
         return self._send(200, json.dumps({
             "ok": True,
-            "provider": provider,
-            "serviceUrl": override,
+            "provider": "opencode",
             "effectiveUrl": effective or "",
-            "apiKey": (cfg.get("apiKey") or ""),
-            "model": (cfg.get("model") or ""),
             "serviceConfig": SERVICE_CONFIG,
             "opencodeBin": OPENCODE_BIN,
             "port": PORT,
@@ -712,60 +730,24 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, json.dumps({"ok": True, "files": files}))
 
     def _set_connection(self):
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        body = self.rfile.read(length) if length else b"{}"
-        try:
-            data = json.loads(body.decode("utf-8"))
-        except Exception:
-            return self._send(400, json.dumps({"error": "bad json"}))
-        cfg = load_chat_config()
-        cfg["provider"] = (data.get("provider") or "opencode").strip() or "opencode"
-        cfg["serviceUrl"] = (data.get("serviceUrl") or "").strip().rstrip("/")
-        cfg["apiKey"] = (data.get("apiKey") or "").strip()
-        cfg["model"] = (data.get("model") or "").strip()
-        save_chat_config(cfg)
-        global _service_url, _service_url_ts
-        _service_url = None
-        _service_url_ts = 0
-        effective = get_service_url(force=True) if cfg["provider"] == "opencode" else cfg["serviceUrl"]
-        return self._send(200, json.dumps({"ok": True, "provider": cfg["provider"], "serviceUrl": cfg["serviceUrl"], "effectiveUrl": effective or "", "model": cfg["model"]}))
+        return self._send(400, json.dumps({"error": "Only the OpenCode service is supported"}))
 
     def _test_connection(self):
-        cfg = load_chat_config()
-        provider = (cfg.get("provider") or "opencode").strip() or "opencode"
-        if provider == "opencode":
-            url = get_service_url(force=True)
-            if not url:
-                return self._send(200, json.dumps({"ok": False, "error": "URL сервиса OpenCode не найден"}))
-            try:
-                req = urllib.request.Request(url + "/api/session?limit=1", headers={"Accept": "application/json", **({"Authorization": get_auth_header()} if get_auth_header() else {})})
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    raw = resp.read().decode("utf-8", errors="replace")
-                try:
-                    parsed = json.loads(raw)
-                    if isinstance(parsed, dict) and parsed.get("error"):
-                        return self._send(200, json.dumps({"ok": False, "url": url, "error": str(parsed.get("error"))[:300]}, ensure_ascii=False))
-                    health_text = "OpenCode API отвечает"
-                except Exception as exc:
-                    return self._send(200, json.dumps({"ok": False, "url": url, "error": "некорректный ответ OpenCode: " + str(exc)}, ensure_ascii=False))
-                return self._send(200, json.dumps({"ok": True, "url": url, "health": health_text}, ensure_ascii=False))
-            except Exception as e:
-                return self._send(200, json.dumps({"ok": False, "url": url, "error": str(e)}))
-
-        # OpenAI-compatible / custom HTTP
-        url = (cfg.get("serviceUrl") or "").strip().rstrip("/")
+        url = get_service_url(force=True)
         if not url:
-            return self._send(200, json.dumps({"ok": False, "error": "URL API не задан"}))
-        headers = {"Accept": "application/json"}
-        api_key = (cfg.get("apiKey") or "").strip()
-        if api_key:
-            headers["Authorization"] = "Bearer " + api_key
-        test_url = url + "/models"
+            return self._send(200, json.dumps({"ok": False, "error": "OpenCode service URL not found"}))
         try:
-            req = urllib.request.Request(test_url, headers=headers)
+            req = urllib.request.Request(url + "/api/session?limit=1", headers={"Accept": "application/json", **({"Authorization": get_auth_header()} if get_auth_header() else {})})
             with urllib.request.urlopen(req, timeout=8) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
-            return self._send(200, json.dumps({"ok": True, "url": url, "health": raw[:500]}))
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("error"):
+                    return self._send(200, json.dumps({"ok": False, "url": url, "error": str(parsed.get("error"))[:300]}, ensure_ascii=False))
+                health_text = "OpenCode API отвечает"
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "url": url, "error": "некорректный ответ OpenCode: " + str(exc)}, ensure_ascii=False))
+            return self._send(200, json.dumps({"ok": True, "url": url, "health": health_text}, ensure_ascii=False))
         except Exception as e:
             return self._send(200, json.dumps({"ok": False, "url": url, "error": str(e)}))
 
@@ -786,8 +768,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with open(cfg_path, "r", encoding="utf-8") as f:
                     cfg = json.load(f)
+                if not isinstance(cfg, dict):
+                    raise ValueError("config root is not an object")
             except Exception:
-                cfg = {}
+                return self._send(400, json.dumps({"error": "Cannot parse opencode.json; the file was left unchanged"}))
         cfg["$schema"] = "https://opencode.ai/config.json"
         cfg["model"] = f"{provider}/{model}" if "/" not in model else model
         os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
@@ -823,7 +807,10 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, json.dumps({"ok": True, "model": cfg["model"]}))
 
     def do_POST(self):
-        path = urllib.parse.urlsplit(self.path).path
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        if not self._authorized(parsed):
+            return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
         if path == "/config/model":
             return self._set_model()
         if path == "/config/connection":
@@ -832,7 +819,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._pick_photo()
         if path == "/open-browser":
             try:
-                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/?token={urllib.parse.quote(AUTH_TOKEN)}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._send(200, json.dumps({"ok": True}))
             except Exception as exc:
                 return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
@@ -841,17 +828,26 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
 
     def do_PATCH(self):
-        if urllib.parse.urlsplit(self.path).path.startswith("/api/"):
+        parsed = urllib.parse.urlsplit(self.path)
+        if not self._authorized(parsed):
+            return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
+        if parsed.path.startswith("/api/"):
             return self._proxy_api("PATCH")
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
 
     def do_PUT(self):
-        if urllib.parse.urlsplit(self.path).path.startswith("/api/"):
+        parsed = urllib.parse.urlsplit(self.path)
+        if not self._authorized(parsed):
+            return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
+        if parsed.path.startswith("/api/"):
             return self._proxy_api("PUT")
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
 
     def do_DELETE(self):
-        if urllib.parse.urlsplit(self.path).path.startswith("/api/"):
+        parsed = urllib.parse.urlsplit(self.path)
+        if not self._authorized(parsed):
+            return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
+        if parsed.path.startswith("/api/"):
             return self._proxy_api("DELETE")
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
 
@@ -867,6 +863,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 
 
 def main():
+    create_auth_token()
     if not get_service_url(force=True):
         ensure_opencode_service(force=True)
     server = QuietHTTPServer(("127.0.0.1", PORT), Handler)

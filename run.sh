@@ -73,17 +73,34 @@ if ! service_ready "$(service_url)"; then
 fi
 
 # Start local chat server if needed (or restart it if it is not answering).
-if ! curl -s -o /dev/null "$URL/ping"; then
+TOKEN_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/ai-workstation-mobile/token"
+read_token() {
+  cat "$TOKEN_FILE" 2>/dev/null || true
+}
+ping_ok() {
+  tok="$(read_token)"
+  [ -n "$tok" ] || return 1
+  curl -fsS --max-time 2 -H "X-AIWS-Token: $tok" "$URL/ping" >/dev/null 2>&1
+}
+if ! ping_ok; then
+  if curl -s -o /dev/null --max-time 2 "$URL/ping"; then
+    # Old server without token auth: restart it with the reviewed server.py.
+    pkill -f '/root/.local/share/ai-workstation-mobile/server.py' >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  rm -f "$TOKEN_FILE"
   if [ -f "$DIR/server.log" ]; then
     # keep the old log for debugging instead of growing a single file forever
     tail -n 200 "$DIR/server.log" > "$DIR/server.log.old" 2>/dev/null || true
   fi
   nohup python3 "$DIR/server.py" >"$DIR/server.log" 2>&1 &
-  for i in $(seq 1 15); do
-    if curl -s -o /dev/null "$URL/ping"; then break; fi
+  for i in $(seq 1 30); do
+    if ping_ok; then break; fi
     sleep 0.2
   done
 fi
+TOKEN="$(read_token)"
+APP_URL="$URL/?token=$TOKEN"
 
 find_browser() {
   if [ -n "${BROWSER_BIN:-}" ] && command -v "$BROWSER_BIN" >/dev/null 2>&1; then
@@ -123,7 +140,7 @@ if BROWSER="$(find_browser)"; then
     while :; do
       log_run "starting chromium (attempt $((crash_count + 1)))"
       start_ts=$(date +%s)
-      "$BROWSER" $EXTRA --app="$URL" --class=ai-workstation-mobile --start-maximized "$@" >> "$RUN_LOG" 2>&1
+      "$BROWSER" $EXTRA --app="$APP_URL" --class=ai-workstation-mobile --start-maximized "$@" >> "$RUN_LOG" 2>&1
       code=$?
       end_ts=$(date +%s)
       log_run "chromium exited code=$code after $((end_ts - start_ts))s"
@@ -138,7 +155,7 @@ if BROWSER="$(find_browser)"; then
       fi
     done
   fi
-  exec "$BROWSER" $EXTRA --app="$URL" --class=ai-workstation-mobile --window-size=1160,840 "$@"
+  exec "$BROWSER" $EXTRA --app="$APP_URL" --class=ai-workstation-mobile --window-size=1160,840 "$@"
 elif command -v xdg-open >/dev/null 2>&1; then
   exec xdg-open "$URL"
 else

@@ -1,6 +1,98 @@
 (() => {
   'use strict';
 
+  /* ---------------- Language and session-token auth ---------------- */
+  const AIWS_QUERY = new URLSearchParams(location.search);
+  const AIWS_LANG = (() => {
+    const q = AIWS_QUERY.get('lang');
+    if (q) return q.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+    const n = ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
+    return n.startsWith('ru') ? 'ru' : 'en';
+  })();
+  const LOCALE = AIWS_LANG === 'ru' ? 'ru-RU' : 'en-US';
+  const DEFAULT_CITY = AIWS_LANG === 'ru' ? 'Екатеринбург' : 'Yekaterinburg';
+  document.documentElement.lang = AIWS_LANG;
+  const AIWS_TOKEN = AIWS_QUERY.get('token') || '';
+  const __nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const opts = Object.assign({}, init || {});
+    const headers = new Headers(opts.headers || {});
+    if (AIWS_TOKEN && !headers.has('X-AIWS-Token')) headers.set('X-AIWS-Token', AIWS_TOKEN);
+    opts.headers = headers;
+    return __nativeFetch(input, opts);
+  };
+  const I18N_PAIRS = [["Темы общения", "Conversations"], ["Скрыть панель тем", "Hide topics panel"], ["Поиск тем", "Search topics"], ["Новая тема", "New topic"], ["Поиск тем…", "Search topics…"], ["Загрузка тем…", "Loading topics…"], ["❤ Поддержать проект", "❤ Support the project"], ["Показать/скрыть панель тем", "Show/hide topics panel"], ["Обновить данные о лимите", "Refresh usage limit data"], ["Ответы", "Assistant"], ["Ваши", "Your"], ["вопросы", "messages"], ["AI WorkStation Mobile печатает", "AI WorkStation Mobile is typing"], ["Выбрать смайлик", "Choose emoji"], ["Открыть общие настройки", "Open general settings"], ["⚙ Общие настройки", "⚙ General settings"], ["Прикрепить фото или файл", "Attach photo or file"], ["🖼 Фото из галереи", "🖼 Photo from gallery"], ["📎 Прикрепить файл", "📎 Attach file"], ["Остановить текущую работу AI WorkStation Mobile", "Stop current AI WorkStation Mobile work"], ["Напишите сообщение…", "Type a message…"], ["Отправить", "Send"], ["Время, погода, календарь и график LUNC/USD", "Time, weather, calendar and LUNC/USD chart"], ["Время", "Time"], ["Погода", "Weather"], ["Город", "City"], ["Город для погоды", "Weather city"], ["Обновить погоду", "Refresh weather"], ["Загрузка…", "Loading…"], ["Календарь", "Calendar"], ["Предыдущий месяц", "Previous month"], ["Нажмите, чтобы вернуться к текущему месяцу", "Click to return to the current month"], ["Следующий месяц", "Next month"], ["Пн", "Mo"], ["Вт", "Tu"], ["Ср", "We"], ["Чт", "Th"], ["Пт", "Fr"], ["Сб", "Sa"], ["Вс", "Su"], ["График", "Chart"], ["Крипто-пара Binance", "Binance crypto pair"], ["Базовая монета", "Base coin"], ["Монета, например BTC", "Coin, e.g. BTC"], ["Котируемая монета", "Quote coin"], ["Валюта, например USDT", "Currency, e.g. USDT"], ["Интервал свечи", "Candle interval"], ["1 мин", "1 min"], ["1 час", "1 hour"], ["1 день", "1 day"], ["1 месяц", "1 month"], ["Обновление графика", "Chart refresh"], ["10 сек", "10 sec"], ["30 сек", "30 sec"], ["2 мин", "2 min"], ["5 мин", "5 min"], ["10 мин", "10 min"], ["Свечной график крипто-пары", "Crypto pair candlestick chart"], ["Ход работы агента", "Agent work activity"], ["Ход работы", "Activity"], ["Очистить журнал", "Clear journal"], ["Очистить", "Clear"], ["Скрыть панель", "Hide panel"], ["Ожидание", "Idle"], ["Мысли, инструменты и события появятся здесь", "Reasoning, tools and events will appear here"], ["Показать все события", "Show all events"], ["Всё", "All"], ["Показать размышления", "Show reasoning"], ["Мысли", "Reasoning"], ["Показать вызовы инструментов", "Show tool calls"], ["Инструменты", "Tools"], ["Показать служебные события", "Show service events"], ["Служба", "Service"], ["Здесь появятся размышления, вызовы инструментов и служебные события", "Reasoning, tool calls and service events will appear here"], ["Показать/скрыть панель хода работы", "Show/hide activity panel"], ["Показать темы общения", "Show conversations"], ["◧ Темы", "◧ Topics"], ["Показать панель хода работы", "Show activity panel"], ["Ход работы ◧", "Activity ◧"], ["Отменить и закрыть", "Cancel and close"], ["Отмена", "Cancel"], ["Подтвердить действие", "Confirm action"], ["Сохранить", "Save"], ["обрезано", "truncated"], ["вх ", "in "], ["вых ", "out "], ["кэш ", "cache "], ["сегодня ", "today "], ["вчера ", "yesterday "], ["Без названия", "Untitled"], ["Закреплённая тема", "Pinned topic"], ["Тема №", "Topic #"], ["Переименовать тему", "Rename topic"], ["Удалить тему", "Delete topic"], ["Темы не найдены", "No topics found"], ["Пока нет тем — создайте новую", "No topics yet — create a new one"], ["Не удалось загрузить темы", "Failed to load topics"], ["Не удалось создать тему «ОБЩАЯ»: ", "Failed to create \"GENERAL\" topic: "], ["title: \"ОБЩАЯ\"", "title: \"GENERAL\""], ["Закреплённую тему «ОБЩАЯ» нельзя переименовать", "The pinned topic cannot be renamed"], ["Закреплённую тему «ОБЩАЯ» нельзя удалить", "The pinned topic cannot be deleted"], ["Тема: ", "Topic: "], ["Тема: новая", "Topic: new"], ["Не удалось создать тему", "Failed to create topic"], ["Название не может быть пустым", "Name cannot be empty"], ["Тема переименована", "Topic renamed"], ["Дождитесь завершения текущего ответа", "Wait for the current answer to finish"], ["Удалить тему?", "Delete topic?"], ["и все сообщения в ней будут удалены без возможности восстановления.", "and all messages in it will be deleted without recovery."], ["Тема удалена", "Topic deleted"], ["Удалить", "Delete"], ["Закрыть", "Close"], ["Работает", "Working"], ["Готово", "Done"], ["Ошибка", "Error"], ["Прервано", "Interrupted"], ["Остановлено", "Stopped"], ["Повтор", "Retry"], ["Требуется разрешение", "Permission required"], ["Ждёт вашего ответа", "Waiting for your answer"], ["Связь потеряна, переподключение…", "Connection lost, reconnecting…"], ["Связь с OpenCode восстановлена", "Connection to OpenCode restored"], ["Агент работает: ", "Agent is working: "], ["Агент: ", "Agent: "], ["выполняется", "running"], ["вызов", "call"], ["готово", "done"], ["ошибка", "error"], ["ожидание", "waiting"], ["ответ", "answer"], ["отмена", "cancelled"], ["стоп", "stop"], ["старт", "start"], ["шаг", "step"], ["учёт", "usage"], ["служба", "service"], ["повтор", "retry"], ["форма", "form"], ["модель", "model"], ["агент", "agent"], ["новая", "new"], ["общая", "general"], ["прервано", "interrupted"], ["вопрос", "question"], ["Событие", "Event"], ["Размышление", "Reasoning"], ["инструмент", "tool"], ["Разрешить один раз", "Allow once"], ["Разрешить всегда", "Allow always"], ["Отклонить запрос", "Reject request"], ["Разрешение: ", "Permission: "], ["запрос", "request"], ["Скопировать код", "Copy code"], ["Копировать", "Copy"], ["Скопировано", "Copied"], ["Привет, я ", "Hello, I am "], ["твой ИИ-агент", "your AI agent"], ["Работаю через OpenCode · агент ", "Powered by OpenCode · agent "], ["Вы", "You"], ["Вход:\n", "Input:\n"], ["Выход:\n", "Output:\n"], ["Ошибка: ", "Error: "], ["Метаданные:\n", "Metadata:\n"], ["Текстовых сообщений пока нет — подробности в панели «Ход работы» справа", "No text messages yet — see the Activity panel on the right"], ["Не удалось загрузить сообщения: ", "Failed to load messages: "], ["Тема «ОБЩАЯ»", "Topic \"GENERAL\""], ["Общение продолжено в закреплённой теме", "Continuing in the pinned topic"], ["Файл: ", "File: "], ["Сессия создана", "Session created"], ["Ошибка отправки", "Send error"], ["Выполнение остановлено", "Execution stopped"], ["Бесплатный лимит модели временно исчерпан", "Free model limit temporarily exhausted"], ["OpenCode сообщает: «Free usage limit reached».", "OpenCode reports: \"Free usage limit reached\"."], ["Что можно сделать:", "What you can do:"], ["1. Переключиться на другую бесплатную модель (кнопки ниже) и повторить запрос.", "1. Switch to another free model below and retry."], ["2. Подождать восстановления лимита.", "2. Wait for the limit to reset."], ["3. Оформить подписку OpenCode Go на https://opencode.ai/go", "3. Get an OpenCode Go subscription at https://opencode.ai/go"], ["Ошибка выполнения", "Execution error"], ["Неизвестная ошибка", "Unknown error"], ["Переключить модель", "Switch model"], ["Модель: ", "Model: "], ["После смены модели отправьте сообщение ещё раз.", "After switching the model, send the message again."], ["Свой вариант (необязательно)", "Custom answer (optional)"], ["Дополнительные варианты через запятую", "Extra options separated by comma"], ["Да", "Yes"], ["Нет", "No"], ["AI WorkStation Mobile задаёт вопрос — выберите ответ", "AI WorkStation Mobile asks a question — choose an answer"], ["Отправить ответ", "Send answer"], ["Отменить вопрос", "Cancel question"], ["Еве нужно разрешение: ", "Permission required: "], ["действие", "action"], ["Всегда", "Always"], ["Отклонить", "Reject"], ["Заполните поле: ", "Fill in the field: "], ["Ответ на вопрос отправлен", "Answer sent"], ["Форма отменена пользователем", "Form cancelled by user"], ["Вопрос отменён", "Question cancelled"], ["Не удалось отправить ответ: ", "Failed to send answer: "], ["Не удалось отменить вопрос: ", "Failed to cancel question: "], ["Сначала откройте тему", "Open a topic first"], ["Модель переключена на ", "Model switched to "], [". Отправьте сообщение ещё раз.", ". Send the message again."], ["Модель изменена", "Model changed"], ["Остановлено пользователем", "Stopped by user"], ["Не удалось остановить: ", "Failed to stop: "], ["Ответ: ", "Answer: "], ["Выполнение начато", "Execution started"], ["Выполнение завершено", "Execution finished"], ["Выполнение прервано ошибкой", "Execution failed"], ["Выполнение прервано", "Execution interrupted"], ["Шаг модели", "Model step"], ["Шаг завершён", "Step finished"], ["Сбой шага", "Step failed"], ["Расход токенов", "Token usage"], ["Сжатие контекста", "Context compaction"], ["Повторная попытка ", "Retry attempt "], ["Команда запущена", "Command started"], ["Команда завершена", "Command finished"], ["Модель выбрана", "Model selected"], ["Агент выбран", "Agent selected"], ["Статус сессии", "Session status"], ["Форма: ", "Form: "], ["Статус: ", "Status: "], ["бюджет", "budget"], ["контекст ", "context "], ["ответ ", "answer "], [" ток.", " tok."], ["Лимит бесплатной модели", "Free model limit"], ["Лимит", "Limit"], ["Баланс", "Balance"], ["курс ", "rate "], [" · недоступен", " · unavailable"], ["Расход за период: ", "Usage for period: "], [" · токенов: ", " · tokens: "], [" · день: ", " · day: "], [" · неделя: ", " · week: "], [" · сессий: ", " · sessions: "], [" · шагов: ", " · steps: "], ["Расход:", "Usage:"], ["День ", "Day "], ["Неделя ", "Week "], ["Активная модель", "Active model"], ["Сменить модель", "Change model"], ["Актуальные данные OpenCode · нажмите для обновления", "Live OpenCode data · click to refresh"], ["Обновить данные OpenCode", "Refresh OpenCode data"], ["Модель переключена: ", "Model switched: "], ["Не удалось переключить модель: ", "Failed to switch model: "], ["Не удалось открыть галерею: ", "Failed to open gallery: "], ["На сегодня дел нет", "No tasks for today"], ["* Для добавления дел используйте календарь", "* Use the calendar to add tasks"], ["Есть дела на сегодня:", "Tasks for today:"], ["По умолчанию", "Default"], ["Шёлк", "Silk"], ["Нет", "None"], ["Лён", "Linen"], ["Точки", "Dots"], ["Линии", "Lines"], ["Сетка", "Grid"], ["Из файла", "From file"], ["Системный", "System"], ["Оформление: ", "Appearance: "], ["Текстура", "Texture"], ["Файл", "File"], ["Цвет фона", "Background color"], ["Шрифт", "Font"], ["Размер шрифта (px)", "Font size (px)"], ["по умолч.", "default"], ["Цвет шрифта", "Text color"], ["Сброшено", "Cleared"], ["Сброс", "Reset"], ["Выбрать файл текстуры", "Choose texture file"], ["Настройки", "Settings"], ["Темы", "Topics"], ["Чат", "Chat"], ["Верхнее", "Top"], ["Нижнее", "Bottom"], ["Подключение", "Connection"], ["Настройки окна тем", "Topics window settings"], ["Настройки чата", "Chat settings"], ["Настройки окна хода работы", "Activity window settings"], ["Настройки верхней панели", "Top bar settings"], ["Настройки нижней панели", "Bottom panel settings"], ["Настройки подключения к ИИ", "AI connection settings"], ["Показывать окно тем", "Show topics window"], ["окно тем", "topics window"], ["Размер шрифта чата (px)", "Chat font size (px)"], ["Маркер AI WorkStation Mobile", "AI WorkStation Mobile marker"], ["Маркер ваших вопросов", "Your message marker"], ["Круг", "Circle"], ["Квадрат", "Square"], ["Треугольник", "Triangle"], ["Звёздочка", "Star"], ["Слеш", "Slash"], ["Решётка", "Hash"], ["Показывать окно хода работы", "Show activity window"], ["окно хода работы", "activity window"], ["Показывать верхнее окно", "Show top bar"], ["верхнее окно", "top bar"], ["Показывать нижнее окно", "Show bottom panel"], ["нижнее окно", "bottom panel"], ["Город погоды", "Weather city"], ["Екатеринбург", "Yekaterinburg"], ["Крипто-пара", "Crypto pair"], ["Свеча графика", "Chart interval"], ["Тип подключения", "Connection type"], ["OpenCode (локальный сервис)", "OpenCode (local service)"], ["OpenAI-совместимый API", "OpenAI-compatible API"], ["Другой HTTP API", "Other HTTP API"], ["Агент OpenCode", "OpenCode agent"], ["Рабочая папка", "Working directory"], ["Текущая модель OpenCode", "Current OpenCode model"], ["не определена", "not determined"], ["URL сервиса / API", "Service / API URL"], ["для OpenCode: авто (opencode service status)", "for OpenCode: auto (opencode service status)"], ["API ключ / токен (для API)", "API key / token (for API)"], ["для OpenCode не требуется", "not required for OpenCode"], ["Модель API (ID)", "API model (ID)"], ["например gpt-4o-mini (для OpenAI/HTTP API)", "e.g. gpt-4o-mini (for OpenAI/HTTP API)"], ["Текущий адрес", "Current address"], ["не найден", "not found"], ["Файл авторизации OpenCode", "OpenCode authorization file"], ["Исполняемый файл OpenCode", "OpenCode executable"], ["Проверка", "Test"], ["Проверить подключение к сервису", "Test service connection"], ["Проверить подключение", "Test connection"], ["Русский ввод", "Russian input"], ["Открыть приложение в браузере Android с системной клавиатурой", "Open app in Android browser with system keyboard"], ["Открыть в браузере телефона", "Open in phone browser"], ["OpenCode работает полностью (сессии, инструменты, SSE). Режимы OpenAI-совместимый/Другой HTTP API сохраняются и проверяются; для полного чата нужен OpenCode или OpenCode-совместимый API с тем же протоколом.", "OpenCode works fully (sessions, tools, SSE). The OpenAI-compatible and other HTTP API modes are removed; only OpenCode is supported."], ["Версия:", "Version:"], ["(мобильная версия)", "(mobile version)"], ["Автор:", "Author:"], ["Назначение:", "Purpose:"], ["мобильный клиент для работы с ИИ-агентом OpenCode (агент Build и другие агенты OpenCode, рабочая папка /root).", "mobile client for the OpenCode AI agent (Build and other OpenCode agents, working directory /root)."], ["Подключение:", "Connection:"], ["OpenCode — полная работа чата, тем, инструментов и потока событий. OpenAI-совместимый и другой HTTP API — сохранение настроек и проверка подключения.", "OpenCode provides full chat, topics, tools and the event stream."], ["Данные:", "Data:"], ["настройки интерфейса хранятся локально в браузере (localStorage), темы и сообщения — в OpenCode на устройстве.", "interface settings are stored locally in the browser (localStorage); topics and messages stay in OpenCode on the device."], ["Интерфейс:", "Interface:"], ["нумерованные темы с переименованием и удалением, чат, ход работы, дашборд (часы, погода, календарь дел, график), боковые и нижние панели, оформление окон.", "numbered topics with rename/delete, chat, activity, dashboard (clock, weather, task calendar, chart), side and bottom panels, window styling."], ["Поддержать проект:", "Support the project:"], ["Открыть DonationAlerts", "Open DonationAlerts"], ["QR-код DonationAlerts", "DonationAlerts QR code"], ["О программе", "About"], ["Информация о программе", "About the app"], ["Сбросить настройки интерфейса", "Reset interface settings"], ["Сбросить настройки UI", "Reset UI settings"], ["Настройки сохранены", "Settings saved"], ["Текстура загружена: ", "Texture loaded: "], ["Проверка подключения...", "Testing connection..."], ["Подключение OK: ", "Connection OK: "], [" / ответ: ", " / response: "], ["Ошибка подключения: ", "Connection error: "], ["неизвестно", "unknown"], ["Ошибка проверки: ", "Test error: "], ["Открываю в браузере телефона", "Opening in phone browser"], ["Не удалось открыть браузер: ", "Failed to open browser: "], ["Сбросить настройки интерфейса (город, пара, график, шрифт, панели)?", "Reset interface settings (city, pair, chart, font, panels)?"], ["Настройки интерфейса сброшены", "Interface settings reset"], ["Дел на этот день нет", "No tasks for this day"], ["Новое дело...", "New task..."], ["Добавить дело", "Add task"], ["Ввод", "Add"], ["Дела на ", "Tasks for "], ["Текущий месяц", "Current month"], ["Открыть дела на ", "Open tasks for "], ["Ясно", "Clear"], ["Малооблачно", "Partly cloudy"], ["Пасмурно", "Overcast"], ["Туман", "Fog"], ["Морось", "Drizzle"], ["Дождь", "Rain"], ["Снег", "Snow"], ["Ливни", "Showers"], ["Снегопад", "Snowfall"], ["Гроза", "Thunderstorm"], ["Нет данных", "No data"], ["ощущается ", "feels like "], ["влажн. ", "humidity "], ["ветер ", "wind "], [" км/ч", " km/h"], ["Погода недоступна", "Weather unavailable"], ["нет данных", "no data"], ["недоступно", "unavailable"], ["Убрать файл", "Remove file"], ["Файл слишком большой (максимум 20 МБ): ", "File is too large (max 20 MB): "], ["Не удалось прочитать файл: ", "Failed to read file: "], ["Улыбки", "Smileys"], ["Жесты", "Gestures"], ["Сердца", "Hearts"], ["Природа", "Nature"], ["Еда", "Food"], ["Символы", "Symbols"], ["Пример: какой вариант выбрать?", "Example: which option to choose?"], ["Вариант 1 — зелёный", "Option 1 — green"], ["Вариант 2 — синий", "Option 2 — blue"], ["Вариант 3 — оставить как есть", "Option 3 — keep as is"], ["Выбрать вариант", "Choose option"], ["Выбор фото отменён", "Photo selection cancelled"], ["Фото не выбрано", "No photo selected"], ["URL сервиса OpenCode не найден", "OpenCode service URL not found"], ["OpenCode API отвечает", "OpenCode API responds"], ["некорректный ответ OpenCode: ", "invalid OpenCode response: "], ["URL API не задан", "API URL is not set"], ["unauthorized", "Unauthorized"]];
+  const I18N_RU2EN = I18N_PAIRS.slice().sort((a, b) => b[0].length - a[0].length);
+  const I18N_EN2RU = I18N_PAIRS.slice().sort((a, b) => b[1].length - a[1].length);
+  function t(text) {
+    if (!text) return text;
+    let out = String(text);
+    const list = AIWS_LANG === 'ru' ? I18N_EN2RU : I18N_RU2EN;
+    for (const pair of list) {
+      const from = AIWS_LANG === 'ru' ? pair[1] : pair[0];
+      const to = AIWS_LANG === 'ru' ? pair[0] : pair[1];
+      if (from && out.includes(from)) out = out.split(from).join(to);
+    }
+    return out;
+  }
+  const NO_TRANSLATE_SELECTOR = '.msg, .bubble, .md, .chat-zone-body, .insp-content, textarea, input, script, style, [data-no-i18n]';
+  function translateElementAttrs(el) {
+    if (!el || !el.getAttribute) return;
+    for (const attr of ['title', 'placeholder', 'aria-label', 'alt']) {
+      const val = el.getAttribute(attr);
+      if (!val) continue;
+      const tr = t(val);
+      if (tr !== val) el.setAttribute(attr, tr);
+    }
+  }
+  function translateDom(root) {
+    if (!root) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+      const parent = root.parentElement;
+      if (parent && parent.closest && parent.closest(NO_TRANSLATE_SELECTOR)) return;
+      const val = root.nodeValue;
+      if (val) {
+        const tr = t(val);
+        if (tr !== val) root.nodeValue = tr;
+      }
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
+    if (root.nodeType === Node.ELEMENT_NODE) translateElementAttrs(root);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (parent && parent.closest && parent.closest(NO_TRANSLATE_SELECTOR)) continue;
+      const val = node.nodeValue;
+      if (!val) continue;
+      const tr = t(val);
+      if (tr !== val) node.nodeValue = tr;
+    }
+    if (root.querySelectorAll) {
+      root.querySelectorAll('[title], [placeholder], [aria-label], [alt]').forEach(translateElementAttrs);
+    }
+  }
+  function startI18nObserver() {
+    if (!document.body) return;
+    translateDom(document.body);
+    const observer = new MutationObserver((mutations) => {
+      for (const mut of mutations) {
+        if (mut.type === 'childList') {
+          for (const node of mut.addedNodes) translateDom(node);
+        } else if (mut.type === 'characterData') {
+          translateDom(mut.target);
+        } else if (mut.type === 'attributes') {
+          translateElementAttrs(mut.target);
+        }
+      }
+    });
+    observer.observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label', 'alt']
+    });
+  }
+
   const $ = (id) => document.getElementById(id);
   const els = {
     app: $('app'),
@@ -53,7 +145,7 @@
     attachments: [],
     dash: {
       calMonth: new Date(),
-      weatherCity: 'Екатеринбург',
+      weatherCity: DEFAULT_CITY,
       pair: 'LUNCUSDT',
       interval: '1h',
       refreshMs: 120000,
@@ -192,7 +284,7 @@
   }
 
   function clockTime() {
-    return new Date().toLocaleTimeString('ru-RU', { hour12: false });
+    return new Date().toLocaleTimeString(LOCALE, { hour12: false });
   }
 
   /* ---------------- Left sidebar: conversation topics ---------------- */
@@ -1668,7 +1760,7 @@
 
   function connectEvents() {
     if (state.eventSource) state.eventSource.close();
-    const es = new EventSource('/api/event');
+    const es = new EventSource('/api/event' + (AIWS_TOKEN ? '?token=' + encodeURIComponent(AIWS_TOKEN) : ''));
     state.eventSource = es;
     es.onmessage = (ev) => {
       let evt;
@@ -1834,10 +1926,10 @@
       primaryHtml = balances.map((b) => {
         const sym = b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency === 'RUB' ? '₽' : ''));
         const total = Number(b.total);
-        const value = Number.isFinite(total) ? total.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : (b.total ?? '—');
+        const value = Number.isFinite(total) ? total.toLocaleString(LOCALE, { maximumFractionDigits: 2 }) : (b.total ?? '—');
         const cls = b.available === false ? ' danger' : '';
         const orig = (b.currency === 'RUB' && b.total_original != null)
-          ? ` (¥${Number(b.total_original).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${b.rate ? ' · курс ' + Number(b.rate).toFixed(4) : ''})`
+          ? ` (¥${Number(b.total_original).toLocaleString(LOCALE, { maximumFractionDigits: 2 })}${b.rate ? ' · курс ' + Number(b.rate).toFixed(4) : ''})`
           : '';
         const money = sym ? `${value} ${sym}` : `${value}`;
         const title = `Баланс ${b.label || b.provider || ''}: ${money}${orig}${b.available === false ? ' · недоступен' : ''}`;
@@ -1854,7 +1946,7 @@
       const cost = Number(stats.cost);
       const isRub = stats.currency === 'RUB';
       const curSym = isRub ? '₽' : '$';
-      const fmtMoney = (v) => `${Number(v).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${curSym}`;
+      const fmtMoney = (v) => `${Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${curSym}`;
       const costStr = fmtMoney(cost);
       const fmtK = (v) => (Number(v) / 1000).toFixed(1) + 'к';
       const dayK = fmtK(stats.cost_day ?? 0);
@@ -2021,7 +2113,7 @@
     renderCalendar();
   });
   els.dashCity.addEventListener('change', () => {
-    const city = els.dashCity.value.trim() || 'Екатеринбург';
+    const city = els.dashCity.value.trim() || DEFAULT_CITY;
     state.dash.weatherCity = city;
     try { localStorage.setItem('oc-chat-weather-city', city); } catch (_) {}
     loadWeather();
@@ -2299,8 +2391,8 @@
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     els.dashClock.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-    const weekday = d.toLocaleDateString('ru-RU', { weekday: 'long' });
-    const fullDate = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    const weekday = d.toLocaleDateString(LOCALE, { weekday: 'long' });
+    const fullDate = d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
     els.dashDate.innerHTML =
       `<div>${escapeHtml(weekday)}</div><div>${escapeHtml(fullDate)}</div>`;
   }
@@ -2324,7 +2416,7 @@
     if (!els.sideTodayDate || !els.sideTodayTasks) return;
     const now = new Date();
     const key = calDateKey(now.getFullYear(), now.getMonth(), now.getDate());
-    els.sideTodayDate.textContent = '📅 ' + now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    els.sideTodayDate.textContent = '📅 ' + now.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const list = (state.dash.tasks && state.dash.tasks[key]) || [];
     if (!list.length) {
       els.sideTodayTasks.innerHTML = '<div class="side-today-empty ok">На сегодня дел нет</div><div class="side-today-note">* Для добавления дел используйте календарь</div>';
@@ -2535,7 +2627,7 @@
         </div>
         <div class="settings-pane" data-set-pane="bottom">
           <label class="settings-row settings-check"><span>Показывать нижнее окно</span><input id="setShowDash" type="checkbox" ${panels.dash?'checked':''}></label>
-          <label class="settings-row"><span>Город погоды</span><input class="modal-input settings-input" id="setCity" type="text" value="${escapeHtml(state.dash.weatherCity || 'Екатеринбург')}"></label>
+          <label class="settings-row"><span>Город погоды</span><input class="modal-input settings-input" id="setCity" type="text" value="${escapeHtml(state.dash.weatherCity || DEFAULT_CITY)}"></label>
           <label class="settings-row"><span>Крипто-пара</span>
             <div class="settings-pair">
               <input class="modal-input settings-input settings-pair-input" id="setPairBase" type="text" value="${escapeHtml(parts.base)}">
@@ -2548,27 +2640,17 @@
           ${windowSettingsFields('bottom', 'нижнее окно')}
         </div>
         <div class="settings-pane" data-set-pane="conn">
-          <label class="settings-row"><span>Тип подключения</span>
-            <select class="modal-input settings-input" id="setProvider">
-              <option value="opencode" ${(conn.provider||'opencode')==='opencode'?'selected':''}>OpenCode (локальный сервис)</option>
-              <option value="openai" ${(conn.provider||'')==='openai'?'selected':''}>OpenAI-совместимый API</option>
-              <option value="custom" ${(conn.provider||'')==='custom'?'selected':''}>Другой HTTP API</option>
-            </select>
-          </label>
           <label class="settings-row"><span>Агент OpenCode</span>
             <select class="modal-input settings-input" id="setAgent">${agentOptions}</select>
           </label>
           <div class="settings-row"><span>Рабочая папка</span><div class="settings-static">${escapeHtml(conn.workspace || '/root')}</div></div>
           <div class="settings-row"><span>Текущая модель OpenCode</span><div class="settings-static">${escapeHtml(currentModelLabel)}</div></div>
-          <label class="settings-row"><span>URL сервиса / API</span><input class="modal-input settings-input" id="setServiceUrl" type="text" placeholder="для OpenCode: авто (opencode service status)" value="${escapeHtml(conn.serviceUrl || '')}"></label>
-          <label class="settings-row"><span>API ключ / токен (для API)</span><input class="modal-input settings-input" id="setApiKey" type="password" placeholder="для OpenCode не требуется" value="${escapeHtml(conn.apiKey || '')}"></label>
-          <label class="settings-row"><span>Модель API (ID)</span><input class="modal-input settings-input" id="setConnModel" type="text" placeholder="например gpt-4o-mini (для OpenAI/HTTP API)" value="${escapeHtml(conn.model || '')}"></label>
           <div class="settings-row"><span>Текущий адрес</span><div class="settings-static" id="setConnEffective">${escapeHtml(conn.effectiveUrl || 'не найден')}</div></div>
           <div class="settings-row"><span>Файл авторизации OpenCode</span><div class="settings-static">${escapeHtml(conn.serviceConfig || '')}</div></div>
           <div class="settings-row"><span>Исполняемый файл OpenCode</span><div class="settings-static">${escapeHtml(conn.opencodeBin || '')}</div></div>
           <div class="settings-row settings-row-actions"><span>Проверка</span><button type="button" class="secondary settings-reset-btn" id="setTestConn" title="Проверить подключение к сервису">Проверить подключение</button></div>
           <div class="settings-row settings-row-actions"><span>Русский ввод</span><button type="button" class="secondary settings-reset-btn" id="setOpenBrowser" title="Открыть приложение в браузере Android с системной клавиатурой">Открыть в браузере телефона</button></div>
-          <div class="settings-hint" id="setConnStatus">OpenCode работает полностью (сессии, инструменты, SSE). Режимы OpenAI-совместимый/Другой HTTP API сохраняются и проверяются; для полного чата нужен OpenCode или OpenCode-совместимый API с тем же протоколом.</div>
+          <div class="settings-hint" id="setConnStatus">OpenCode is the only connection mode. Sessions, tools and events work through the local OpenCode service.</div>
         </div>
         <div class="settings-pane" data-set-pane="about">
           <div class="about-block">
@@ -2576,7 +2658,7 @@
             <div class="about-line"><span>Версия:</span> Ver 0.0.1c (мобильная версия)</div>
             <div class="about-line"><span>Автор:</span> Adam Noue</div>
             <div class="about-line"><span>Назначение:</span> мобильный клиент для работы с ИИ-агентом OpenCode (агент Build и другие агенты OpenCode, рабочая папка /root).</div>
-            <div class="about-line"><span>Подключение:</span> OpenCode — полная работа чата, тем, инструментов и потока событий. OpenAI-совместимый и другой HTTP API — сохранение настроек и проверка подключения.</div>
+            <div class="about-line"><span>Подключение:</span> OpenCode — полная работа чата, тем, инструментов и потока событий.</div>
             <div class="about-line"><span>Данные:</span> настройки интерфейса хранятся локально в браузере (localStorage), темы и сообщения — в OpenCode на устройстве.</div>
             <div class="about-line"><span>Интерфейс:</span> нумерованные темы с переименованием и удалением, чат, ход работы, дашборд (часы, погода, календарь дел, график), боковые и нижние панели, оформление окон.</div>
           </div>
@@ -2613,7 +2695,7 @@
         for (const k of ['topics','chat','insp','top','bottom']) readWindowSettings(k);
         saveSettings();
 
-        const city = (document.getElementById('setCity')?.value || '').trim() || 'Екатеринбург';
+        const city = (document.getElementById('setCity')?.value || '').trim() || DEFAULT_CITY;
         const base = (document.getElementById('setPairBase')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g,'') || 'LUNC';
         const quote = (document.getElementById('setPairQuote')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g,'') || 'USDT';
         const interval = document.getElementById('setInterval')?.value || '1h';
@@ -2637,14 +2719,9 @@
         if (els.dashRefresh) els.dashRefresh.value = String(refreshMs);
         try { localStorage.setItem('oc-chat-refresh-ms', String(refreshMs)); } catch (_) {}
 
-        const provider = (document.getElementById('setProvider')?.value || 'opencode').trim();
-        const serviceUrl = (document.getElementById('setServiceUrl')?.value || '').trim();
-        const apiKey = (document.getElementById('setApiKey')?.value || '').trim();
-        const connModel = (document.getElementById('setConnModel')?.value || '').trim();
         const chosenAgent = (document.getElementById('setAgent')?.value || 'build').trim() || 'build';
         state.agent = chosenAgent;
         try { localStorage.setItem('oc-chat-agent', chosenAgent); } catch (_) {}
-        try { await fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider, serviceUrl, apiKey, model: connModel }) }); } catch (_) {}
 
         loadWeather();
         loadLunc();
@@ -2715,11 +2792,6 @@
       const eff = document.getElementById('setConnEffective');
       if (status) status.textContent = 'Проверка подключения...';
       try {
-        const provider = (document.getElementById('setProvider')?.value || 'opencode').trim();
-        const serviceUrl = (document.getElementById('setServiceUrl')?.value || '').trim();
-        const apiKey = (document.getElementById('setApiKey')?.value || '').trim();
-        const connModel = (document.getElementById('setConnModel')?.value || '').trim();
-        await fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider, serviceUrl, apiKey, model: connModel }) });
         const r = await fetch('/config/connection/test');
         const d = await r.json();
         if (eff) eff.textContent = d.url || 'не найден';
@@ -2736,9 +2808,8 @@
 
     const resetBtn = document.getElementById('setResetUi');
     resetBtn?.addEventListener('click', () => {
-      if (!confirm('Сбросить настройки интерфейса (город, пара, график, шрифт, панели)?')) return;
+      if (!confirm(t('Сбросить настройки интерфейса (город, пара, график, шрифт, панели)?'))) return;
       ['oc-chat-settings','oc-chat-weather-city','oc-chat-pair','oc-chat-interval','oc-chat-refresh-ms','oc-chat-ui-panels','oc-chat-sidebar-hidden','oc-chat-insp-hidden','oc-chat-dash-hidden','oc-chat-widgets-hidden','oc-chat-top-hidden'].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
-      try { fetch('/config/connection', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'opencode', serviceUrl:'', apiKey:'', model:'' }) }); } catch (_) {}
       state.settings.chatFontSize = 15;
       state.settings.evaMarker = '●';
       state.settings.evaMarkerColor = '#3dff8a';
@@ -2747,7 +2818,7 @@
       for (const k of Object.keys(state.settings.windows)) {
         state.settings.windows[k] = { texture:'default', textureData:'', bgColor:'', textColor:'', fontFamily:'', fontSize:'' };
       }
-      state.dash.weatherCity = 'Екатеринбург';
+      state.dash.weatherCity = DEFAULT_CITY;
       state.dash.pair = 'LUNCUSDT';
       state.dash.interval = '1h';
       state.dash.refreshMs = 120000;
@@ -2784,7 +2855,7 @@
 
   function openDayTasks(key, opts = {}) {
     const d = new Date(key + 'T12:00:00');
-    const title = 'Дела на ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    const title = 'Дела на ' + d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
     openDialog({
       title,
       body: renderDayTasksHtml(key),
@@ -2800,7 +2871,7 @@
     const m = state.dash.calMonth;
     const year = m.getFullYear(), month = m.getMonth();
     const todayMonth = year === todayDate().getFullYear() && month === todayDate().getMonth();
-    els.calTitle.textContent = m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+    els.calTitle.textContent = m.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
     els.calTitle.classList.toggle('can-today', !todayMonth);
     els.calTitle.title = todayMonth ? 'Текущий месяц' : 'Нажмите, чтобы вернуться к текущему месяцу';
     const first = new Date(year, month, 1);
@@ -2885,8 +2956,8 @@
       }
       els.dashWeather.innerHTML = times.map((t, i) => {
         const dt = new Date(t + 'T12:00:00');
-        const label = dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
-        const wd = dt.toLocaleDateString('ru-RU', { weekday: 'short' });
+        const label = dt.toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit' });
+        const wd = dt.toLocaleDateString(LOCALE, { weekday: 'short' });
         const hi = Math.round(d.temperature_2m_max?.[i] ?? 0);
         const lo = Math.round(d.temperature_2m_min?.[i] ?? 0);
         const code = d.weather_code?.[i];
@@ -3044,7 +3115,7 @@
   }
 
   function initDashboard() {
-    try { state.dash.weatherCity = localStorage.getItem('oc-chat-weather-city') || 'Екатеринбург'; } catch (_) {}
+    try { state.dash.weatherCity = localStorage.getItem('oc-chat-weather-city') || DEFAULT_CITY; } catch (_) {}
     try { state.dash.pair = (localStorage.getItem('oc-chat-pair') || 'LUNCUSDT').toUpperCase(); } catch (_) {}
     try { state.dash.interval = localStorage.getItem('oc-chat-interval') || '1h'; } catch (_) {}
     try { state.dash.refreshMs = Number(localStorage.getItem('oc-chat-refresh-ms')) || 120000; } catch (_) {}
@@ -3336,4 +3407,5 @@
     els.input.focus();
   }
   init();
+  startI18nObserver();
 })();
