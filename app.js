@@ -2824,7 +2824,7 @@
         <div class="settings-pane" data-set-pane="about">
           <div class="about-block">
             <div class="about-title"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
-            <div class="about-line"><span>Версия:</span> Ver 0.0.1c (мобильная версия)</div>
+            <div class="about-line"><span>Версия:</span> Ver 0.0.1d (мобильная версия)</div>
             <div class="about-line"><span>Автор:</span> Adam Noue</div>
             <div class="about-line"><span>Назначение:</span> мобильный клиент для работы с ИИ-агентом OpenCode (агент Build и другие агенты OpenCode, рабочая папка /root).</div>
             <div class="about-line"><span>Подключение:</span> OpenCode — полная работа чата, тем, инструментов и потока событий.</div>
