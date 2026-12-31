@@ -3308,20 +3308,27 @@
     try { localStorage.setItem(WIDGET_TAB_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
   }
   function applyWidgetTabOrder(order) {
-    const names = getWidgetTabNames();
-    const count = names.length || 1;
-    document.documentElement.style.setProperty('--widget-tab-count', String(count));
+    const count = order.length || 1;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    const margin = 3 * 96 / 25.4; // 3 mm from each screen edge
+    const gap = vw <= 560 ? 2 : 6;
+    const rowWidth = Math.max(0, Math.min(vw - margin * 2, 442));
+    const tabWidth = Math.max(32, (rowWidth - gap * (count - 1)) / count);
+    const step = tabWidth + gap;
     order.forEach((name, idx) => {
       const panel = document.querySelector(`.widget-panel[data-widget-panel="${name}"]`);
       const tab = panel?.querySelector('.widget-tab');
       if (!tab) return;
       tab.style.setProperty('--tab-index', String(idx));
+      tab.style.left = `calc(50% - ${rowWidth / 2}px + ${idx * step}px)`;
+      tab.style.width = `${tabWidth}px`;
       tab.classList.toggle('tab-first', idx === 0);
       tab.classList.toggle('tab-last', idx === count - 1);
     });
   }
   function initWidgetTabDrag() {
     applyWidgetTabOrder(getWidgetTabOrder());
+    window.addEventListener('resize', () => applyWidgetTabOrder(getWidgetTabOrder()));
     const tabs = Array.from(document.querySelectorAll('.widget-tab'));
     let drag = null;
     tabs.forEach((tab) => {
@@ -3346,9 +3353,16 @@
         e.preventDefault();
         const current = getWidgetTabOrder();
         const from = current.indexOf(drag.name);
-        const vw = window.innerWidth || document.documentElement.clientWidth || 1;
-        const slot = Math.floor(Math.max(0, Math.min(0.999999, e.clientX / vw)) * current.length);
-        const target = Math.max(0, Math.min(current.length - 1, slot));
+        let target = from;
+        let best = Infinity;
+        current.forEach((name, idx) => {
+          const other = document.querySelector(`.widget-panel[data-widget-panel="${name}"] .widget-tab`);
+          if (!other) return;
+          const rect = other.getBoundingClientRect();
+          const center = (rect.left + rect.right) / 2;
+          const dist = Math.abs(e.clientX - center);
+          if (dist < best) { best = dist; target = idx; }
+        });
         if (from >= 0 && target !== from) {
           current.splice(from, 1);
           current.splice(target, 0, drag.name);
