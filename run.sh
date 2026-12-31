@@ -68,11 +68,8 @@ service_ready() {
 }
 
 if ! service_ready "$(service_url)"; then
-  timeout 8 "$OPENCODE_BIN" service start >/dev/null 2>&1 || true
-  for i in $(seq 1 24); do
-    if service_ready "$(service_url)"; then break; fi
-    sleep 0.25
-  done
+  # Do not make the window wait for OpenCode: server.py also starts it on demand.
+  ( timeout 8 "$OPENCODE_BIN" service start >/dev/null 2>&1 || true ) &
 fi
 
 # Start local chat server if needed (or restart it if it is not answering).
@@ -82,17 +79,11 @@ if ! curl -s -o /dev/null "$URL/ping"; then
     tail -n 200 "$DIR/server.log" > "$DIR/server.log.old" 2>/dev/null || true
   fi
   nohup python3 "$DIR/server.py" >"$DIR/server.log" 2>&1 &
-  for i in $(seq 1 60); do
+  for i in $(seq 1 15); do
     if curl -s -o /dev/null "$URL/ping"; then break; fi
     sleep 0.2
   done
 fi
-
-# Wait for OpenCode service to respond (best effort).
-for i in $(seq 1 30); do
-  if curl -s -o /dev/null "$URL/api/session?limit=1"; then break; fi
-  sleep 0.25
-done
 
 find_browser() {
   if [ -n "${BROWSER_BIN:-}" ] && command -v "$BROWSER_BIN" >/dev/null 2>&1; then
@@ -125,8 +116,8 @@ if BROWSER="$(find_browser)"; then
     tail -n 400 "$RUN_LOG" > "$RUN_LOG.tmp" 2>/dev/null && mv -f "$RUN_LOG.tmp" "$RUN_LOG" 2>/dev/null || true
   fi
   if [ "${AI_WS_MOBILE_LAUNCHER:-0}" = "1" ]; then
-    # Keep the Linux app session alive and restart the window if Chromium crashes.
-    # A normal window close exits with code 0, so it is not reopened.
+    # Keep the Linux app session alive: if Chromium exits (crash or the
+    # launcher closing only the window), reopen it with a short backoff.
     set +e
     crash_count=0
     while :; do
@@ -136,9 +127,6 @@ if BROWSER="$(find_browser)"; then
       code=$?
       end_ts=$(date +%s)
       log_run "chromium exited code=$code after $((end_ts - start_ts))s"
-      if [ "$code" -eq 0 ]; then
-        exit 0
-      fi
       crash_count=$((crash_count + 1))
       if [ $((end_ts - start_ts)) -ge 60 ]; then
         crash_count=1
