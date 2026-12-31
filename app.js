@@ -50,6 +50,10 @@
     fr: { name: 'Français', short: 'FR' }
   };
   const I18N_REPLACEMENTS = {};
+  const I18N_ATTR_APPLIED = new WeakMap();
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
   function buildReplacements(lang) {
     if (I18N_REPLACEMENTS[lang]) return I18N_REPLACEMENTS[lang];
     const map = new Map();
@@ -69,39 +73,54 @@
         add(en, tr);
       });
     }
-    const list = Array.from(map, ([from, to]) => ({ from, to }))
-      .sort((a, b) => b.from.length - a.from.length);
-    I18N_REPLACEMENTS[lang] = list;
-    return list;
+    const entries = Array.from(map.entries()).sort((a, b) => b[0].length - a[0].length);
+    const lookup = new Map(entries);
+    const sources = entries.map(([from]) => escapeRegExp(from));
+    const pack = {
+      regex: sources.length ? new RegExp(sources.join('|'), 'g') : null,
+      lookup
+    };
+    I18N_REPLACEMENTS[lang] = pack;
+    return pack;
   }
   function t(text) {
     if (!text) return text;
-    let out = String(text);
-    for (const pair of buildReplacements(AIWS_LANG)) {
-      if (out.includes(pair.from)) out = out.split(pair.from).join(pair.to);
-    }
-    return out;
+    const { regex, lookup } = buildReplacements(AIWS_LANG);
+    if (!regex) return String(text);
+    return String(text).replace(regex, (match) => lookup.get(match) ?? match);
   }
   const NO_TRANSLATE_SELECTOR = '.msg, .bubble, .md, .chat-zone-body, .insp-content, textarea, input, script, style, [data-no-i18n]';
   function translateElementAttrs(el) {
     if (!el || !el.getAttribute) return;
+    let applied = I18N_ATTR_APPLIED.get(el);
+    if (!applied) {
+      applied = {};
+      I18N_ATTR_APPLIED.set(el, applied);
+    }
     for (const attr of ['title', 'placeholder', 'aria-label', 'alt']) {
       const val = el.getAttribute(attr);
       if (!val) continue;
+      if (applied[attr] === val) continue;
       const tr = t(val);
+      applied[attr] = tr;
       if (tr !== val) el.setAttribute(attr, tr);
     }
+  }
+  function translateTextNode(node) {
+    if (!node) return;
+    const parent = node.parentElement;
+    if (parent && parent.closest && parent.closest(NO_TRANSLATE_SELECTOR)) return;
+    const val = node.nodeValue;
+    if (!val) return;
+    if (node.__aiwsApplied === val) return;
+    const tr = t(val);
+    node.__aiwsApplied = tr;
+    if (tr !== val) node.nodeValue = tr;
   }
   function translateDom(root) {
     if (!root) return;
     if (root.nodeType === Node.TEXT_NODE) {
-      const parent = root.parentElement;
-      if (parent && parent.closest && parent.closest(NO_TRANSLATE_SELECTOR)) return;
-      const val = root.nodeValue;
-      if (val) {
-        const tr = t(val);
-        if (tr !== val) root.nodeValue = tr;
-      }
+      translateTextNode(root);
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
@@ -109,12 +128,7 @@
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     let node;
     while ((node = walker.nextNode())) {
-      const parent = node.parentElement;
-      if (parent && parent.closest && parent.closest(NO_TRANSLATE_SELECTOR)) continue;
-      const val = node.nodeValue;
-      if (!val) continue;
-      const tr = t(val);
-      if (tr !== val) node.nodeValue = tr;
+      translateTextNode(node);
     }
     if (root.querySelectorAll) {
       root.querySelectorAll('[title], [placeholder], [aria-label], [alt]').forEach(translateElementAttrs);
@@ -476,15 +490,39 @@
     els.modalBody.innerHTML = '';
   }
 
-  function renderLanguageButton() {
-    const btn = $('langBtn');
-    const flag = $('langFlag');
-    if (!btn || !flag) return;
+  function renderLanguageUi() {
     const meta = AIWS_LANG_META[AIWS_LANG] || AIWS_LANG_META.en;
-    flag.innerHTML = AIWS_FLAG_SVG[AIWS_LANG] || AIWS_FLAG_SVG.en;
-    const label = t('Language');
-    btn.title = label + ': ' + meta.name;
-    btn.setAttribute('aria-label', label + ': ' + meta.name);
+    const flag = $('langTabFlag');
+    if (flag) flag.innerHTML = AIWS_FLAG_SVG[AIWS_LANG] || AIWS_FLAG_SVG.en;
+    const tabBtn = flag?.closest('.widget-tab');
+    if (tabBtn) {
+      const label = t('Language');
+      tabBtn.title = label;
+      tabBtn.setAttribute('aria-label', label);
+    }
+    const current = $('langCurrentLabel');
+    if (current) current.textContent = meta.name;
+    const list = $('langList');
+    if (!list) return;
+    list.innerHTML = AIWS_SUPPORTED_LANGS.map((code) => {
+      const item = AIWS_LANG_META[code] || { name: code, short: code.toUpperCase() };
+      const active = code === AIWS_LANG;
+      return `<button type="button" class="lang-option${active ? ' active' : ''}" data-lang="${code}">
+        <span class="lang-flag">${AIWS_FLAG_SVG[code] || ''}</span>
+        <span class="lang-option-name">${escapeHtml(item.name)}</span>
+        <span class="lang-option-code">${item.short}</span>
+        <span class="lang-option-check" aria-hidden="true">✓</span>
+      </button>`;
+    }).join('');
+    list.querySelectorAll('[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.lang === AIWS_LANG) {
+          closeWidgetPanels();
+          return;
+        }
+        setLanguage(btn.dataset.lang);
+      });
+    });
   }
 
   function setLanguage(code) {
@@ -492,30 +530,7 @@
     try { localStorage.setItem('aiws-lang', code); } catch (_) {}
     const url = new URL(location.href);
     url.searchParams.set('lang', code);
-    location.href = url.toString();
-  }
-
-  function openLanguageDialog() {
-    const rows = AIWS_SUPPORTED_LANGS.map((code) => {
-      const meta = AIWS_LANG_META[code] || { name: code, short: code.toUpperCase() };
-      const active = code === AIWS_LANG;
-      return `<button type="button" class="lang-option${active ? ' active' : ''}" data-lang="${code}">
-        <span class="lang-flag">${AIWS_FLAG_SVG[code] || ''}</span>
-        <span class="lang-option-name">${escapeHtml(meta.name)}</span>
-        <span class="lang-option-code">${meta.short}</span>
-        <span class="lang-option-check" aria-hidden="true">✓</span>
-      </button>`;
-    }).join('');
-    openDialog({
-      title: 'Language',
-      body: `<div class="lang-list" data-no-i18n>${rows}</div>`,
-      dialogClass: 'modal-language'
-    });
-    els.modalOk.hidden = true;
-    els.modalBody.querySelectorAll('[data-lang]').forEach((btn) => {
-      btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
-    });
-    els.modalBody.querySelector('.lang-option.active')?.focus();
+    location.replace(url.toString());
   }
 
   function dialogInput() {
@@ -3490,8 +3505,7 @@
     loadSettings();
     loadAgents().then(() => { if (els.chatZoneAssistant?.querySelector('.welcome')) renderWelcome(); });
     $('sideSettingsBtn')?.addEventListener('click', openSettings);
-    renderLanguageButton();
-    $('langBtn')?.addEventListener('click', openLanguageDialog);
+    renderLanguageUi();
     initDashboard();
     initChoices();
     connectEvents();

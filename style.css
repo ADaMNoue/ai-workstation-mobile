@@ -854,16 +854,6 @@ button:disabled { opacity: .4; cursor: default; }
 .composer-repo-link:hover { text-decoration: underline; }
 .composer-repo-sep { color: var(--text-soft); }
 .composer-repo-version { font-weight: 600; color: var(--text-muted); }
-.composer-lang-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  padding: 1px 4px; margin-left: 1px;
-  border: 1px solid var(--border); border-radius: 4px;
-  background: var(--bg-elev); cursor: pointer; line-height: 1;
-  transition: border-color .15s, transform .15s;
-}
-.composer-lang-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
-.composer-lang-btn .lang-flag { display: inline-flex; width: 21px; height: 14px; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.12); }
-.composer-lang-btn .lang-flag svg { display: block; width: 100%; height: 100%; }
 .lang-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 2px; }
 .lang-option {
   display: flex; align-items: center; gap: 10px; width: 100%;
@@ -1131,10 +1121,23 @@ button:disabled { opacity: .4; cursor: default; }
 }
 .widget-tab:hover { opacity: 1; filter: brightness(1.18); }
 .widget-tab-icon { display: block; font-size: 30px; line-height: 1; }
-.widget-panel-time .widget-tab { left: calc(50% - 157px); }
-.widget-panel-weather .widget-tab { left: calc(50% - 75px); }
-.widget-panel-calendar .widget-tab { left: calc(50% + 7px); }
-.widget-panel-chart .widget-tab { left: calc(50% + 89px); }
+.widget-panel-language .widget-tab { left: calc(50% - 198px); }
+.widget-panel-time .widget-tab { left: calc(50% - 116px); }
+.widget-panel-weather .widget-tab { left: calc(50% - 34px); }
+.widget-panel-calendar .widget-tab { left: calc(50% + 48px); }
+.widget-panel-chart .widget-tab { left: calc(50% + 130px); }
+.lang-tab-flag { display: inline-flex; width: 38px; height: 26px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
+.lang-tab-flag svg { display: block; width: 100%; height: 100%; }
+.dash-language .lang-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 8px; max-height: 48vh; overflow-y: auto; }
+.dash-language .lang-option { padding: 8px 10px; font-size: 13px; }
+@media (max-width: 560px) {
+  .widget-tab { width: 64px; }
+  .widget-panel-language .widget-tab { left: calc(50% - 168px); }
+  .widget-panel-time .widget-tab { left: calc(50% - 100px); }
+  .widget-panel-weather .widget-tab { left: calc(50% - 32px); }
+  .widget-panel-calendar .widget-tab { left: calc(50% + 36px); }
+  .widget-panel-chart .widget-tab { left: calc(50% + 104px); }
+}
 
 .dash-card {
   min-width: 0; min-height: 72px;
@@ -1392,13 +1395,6 @@ button.cal-cell:hover { background: rgba(255,255,255,.08); }
 .modal-btn:disabled { opacity: .5; }
 
 /* Compact calendar task dialog */
-.modal.modal-language {
-  width: min(420px, 92vw);
-  height: auto; max-height: 92vh;
-}
-.modal.modal-language .modal-body { overflow-y: auto; margin-bottom: 10px; }
-.modal.modal-language .modal-actions { justify-content: flex-end; }
-
 /* Compact calendar task dialog */
 .modal.modal-tasks {
   width: min(430px, 92vw);

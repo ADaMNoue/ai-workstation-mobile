@@ -138,12 +138,24 @@
           <a class="composer-repo-link" href="https://github.com/ADaMNoue/ai-workstation-mobile" target="_blank" rel="noopener">github.com/ADaMNoue/ai-workstation-mobile</a>
           <span class="composer-repo-sep">·</span>
           <span class="composer-repo-version">Ver 0.0.1c</span>
-          <span class="composer-repo-sep">·</span>
-          <button class="composer-lang-btn" id="langBtn" type="button" title="Language" aria-label="Language"><span class="lang-flag" id="langFlag" aria-hidden="true"></span></button>
         </div>
       </div>
 
-      <div class="widget-drawers" id="dashboardPanel" aria-label="Time, weather, calendar and LUNC/USD chart">
+      <div class="widget-drawers" id="dashboardPanel" aria-label="Interface language, time, weather, calendar and LUNC/USD chart">
+        <aside class="widget-panel widget-panel-language" data-widget-panel="language">
+          <button class="widget-tab widget-tab-language" type="button" data-widget-tab="language" title="Language" aria-label="Language">
+            <span class="widget-tab-icon lang-tab-flag" id="langTabFlag" aria-hidden="true"></span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-language">
+              <div class="dash-head">
+                <span>Interface language</span>
+                <span class="dash-tz" id="langCurrentLabel" data-no-i18n></span>
+              </div>
+              <div class="lang-list" id="langList" data-no-i18n></div>
+            </section>
+          </div>
+        </aside>
         <aside class="widget-panel widget-panel-time" data-widget-panel="time">
           <button class="widget-tab" type="button" data-widget-tab="time" title="Time">
             <span class="widget-tab-icon" aria-hidden="true">🕒</span>
