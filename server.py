@@ -384,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
             except (http.client.HTTPException, OSError) as e:
                 conn.close()
                 if attempt == 0:
+                    # Service may have exited: start it again and retry once.
+                    ensure_opencode_service(force=True)
                     continue
                 return self._send(502, json.dumps({"error": f"OpenCode service unavailable: {e}"}))
         return self._send(502, json.dumps({"error": "OpenCode service unavailable"}))

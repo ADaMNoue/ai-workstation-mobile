@@ -4,6 +4,14 @@ set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT="${OPENCODE_CHAT_PORT:-8741}"
 URL="http://127.0.0.1:$PORT"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/ai-workstation-mobile-run.lock"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$LOCK_FILE"
+  if ! flock -n 9; then
+    # Another run.sh is already managing the window and server.
+    exit 0
+  fi
+fi
 
 find_opencode() {
   if [ -n "${OPENCODE_BIN:-}" ] && [ -x "$OPENCODE_BIN" ]; then
