@@ -3311,19 +3311,23 @@
     const count = order.length || 1;
     const vw = window.innerWidth || document.documentElement.clientWidth || 360;
     const margin = 3 * 96 / 25.4; // 3 mm from each screen edge
-    const gap = vw <= 560 ? 2 : 6;
-    const rowWidth = Math.max(0, Math.min(vw - margin * 2, 442));
-    const tabWidth = Math.max(32, (rowWidth - gap * (count - 1)) / count);
+    const gap = margin; // same 3 mm between tabs
+    const available = Math.max(0, vw - margin * 2);
+    const tabWidth = Math.max(26, (available - gap * (count - 1)) / count);
     const step = tabWidth + gap;
+    const totalWidth = tabWidth * count + gap * (count - 1);
+    const start = (vw - totalWidth) / 2;
     order.forEach((name, idx) => {
       const panel = document.querySelector(`.widget-panel[data-widget-panel="${name}"]`);
       const tab = panel?.querySelector('.widget-tab');
       if (!tab) return;
       tab.style.setProperty('--tab-index', String(idx));
-      tab.style.left = `calc(50% - ${rowWidth / 2}px + ${idx * step}px)`;
+      tab.style.left = `calc(50% - ${totalWidth / 2}px + ${idx * step}px)`;
       tab.style.width = `${tabWidth}px`;
       tab.classList.toggle('tab-first', idx === 0);
       tab.classList.toggle('tab-last', idx === count - 1);
+      // keep outer tabs exactly 3 mm from the screen edges even on narrow screens
+      tab.dataset.tabStart = String(start);
     });
   }
   function initWidgetTabDrag() {
