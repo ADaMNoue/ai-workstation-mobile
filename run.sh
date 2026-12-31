@@ -68,8 +68,8 @@ service_ready() {
 }
 
 if ! service_ready "$(service_url)"; then
-  "$OPENCODE_BIN" service start >/dev/null 2>&1 || true
-  for i in $(seq 1 40); do
+  timeout 8 "$OPENCODE_BIN" service start >/dev/null 2>&1 || true
+  for i in $(seq 1 24); do
     if service_ready "$(service_url)"; then break; fi
     sleep 0.25
   done
@@ -113,12 +113,42 @@ if BROWSER="$(find_browser)"; then
   if [ "$(id -u)" -eq 0 ]; then
     EXTRA="--no-sandbox --test-type"
   fi
-  EXTRA="$EXTRA --no-first-run --no-default-browser-check --disable-infobars --disable-session-crashed-bubble --chrome-for-testing-config=$DIR/chrome-for-testing-config.json"
+  EXTRA="$EXTRA --no-first-run --no-default-browser-check --disable-infobars --disable-session-crashed-bubble --disable-gpu --chrome-for-testing-config=$DIR/chrome-for-testing-config.json"
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     EXTRA="$EXTRA --ozone-platform=wayland"
   fi
+  RUN_LOG="$DIR/run.log"
+  log_run() {
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$RUN_LOG" 2>/dev/null || true
+  }
+  if [ -f "$RUN_LOG" ] && [ "$(wc -c < "$RUN_LOG" 2>/dev/null || echo 0)" -gt 200000 ]; then
+    tail -n 400 "$RUN_LOG" > "$RUN_LOG.tmp" 2>/dev/null && mv -f "$RUN_LOG.tmp" "$RUN_LOG" 2>/dev/null || true
+  fi
   if [ "${AI_WS_MOBILE_LAUNCHER:-0}" = "1" ]; then
-    exec "$BROWSER" $EXTRA --app="$URL" --class=ai-workstation-mobile --start-maximized "$@"
+    # Keep the Linux app session alive and restart the window if Chromium crashes.
+    # A normal window close exits with code 0, so it is not reopened.
+    set +e
+    crash_count=0
+    while :; do
+      log_run "starting chromium (attempt $((crash_count + 1)))"
+      start_ts=$(date +%s)
+      "$BROWSER" $EXTRA --app="$URL" --class=ai-workstation-mobile --start-maximized "$@" >> "$RUN_LOG" 2>&1
+      code=$?
+      end_ts=$(date +%s)
+      log_run "chromium exited code=$code after $((end_ts - start_ts))s"
+      if [ "$code" -eq 0 ]; then
+        exit 0
+      fi
+      crash_count=$((crash_count + 1))
+      if [ $((end_ts - start_ts)) -ge 60 ]; then
+        crash_count=1
+      fi
+      if [ "$crash_count" -le 2 ]; then
+        sleep 2
+      else
+        sleep 10
+      fi
+    done
   fi
   exec "$BROWSER" $EXTRA --app="$URL" --class=ai-workstation-mobile --window-size=1160,840 "$@"
 elif command -v xdg-open >/dev/null 2>&1; then

@@ -858,11 +858,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, b"Not found", "text/plain; charset=utf-8")
 
 
+class QuietHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     if not get_service_url(force=True):
         ensure_opencode_service(force=True)
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    server.daemon_threads = True
+    server = QuietHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"AI WorkStation Mobile server: http://127.0.0.1:{PORT} -> {get_service_url()}", flush=True)
     try:
         server.serve_forever()
