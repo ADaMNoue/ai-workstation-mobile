@@ -41,6 +41,67 @@ PORT = int(os.environ.get("OPENCODE_CHAT_PORT", "8741"))
 
 _service_url = os.environ.get("OPENCODE_SERVICE_URL")
 _service_url_ts = 0
+_service_password = ""
+_ensure_lock = threading.Lock()
+_last_ensure = 0.0
+
+
+def read_service_state():
+    global _service_password
+    url = ""
+    password = ""
+    paths = (
+        os.path.join(HOME, ".local", "state", "opencode", "service.json"),
+        os.path.join(HOME, ".config", "opencode", "service.json"),
+    )
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+        except Exception:
+            continue
+        if not url:
+            u = raw.get("url") or ""
+            if not u:
+                urls = raw.get("urls")
+                if isinstance(urls, list) and urls:
+                    u = urls[0]
+            if isinstance(u, str) and u.startswith("http"):
+                url = u.rstrip("/")
+        if not password:
+            p = raw.get("password") or ""
+            if isinstance(p, str):
+                password = p
+    if password:
+        _service_password = password
+    return url, password
+
+
+def ensure_opencode_service(force=False):
+    global _service_url, _service_url_ts, _last_ensure
+    with _ensure_lock:
+        now = time.time()
+        if not force and now - _last_ensure < 15:
+            return get_service_url()
+        _last_ensure = now
+        try:
+            subprocess.run(
+                [OPENCODE_BIN, "service", "start"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=20,
+            )
+        except Exception as exc:
+            print(f"opencode service start failed: {exc}", file=sys.stderr)
+        _service_url = None
+        _service_url_ts = 0
+        for _ in range(24):
+            url = get_service_url(force=True)
+            if url:
+                return url
+            time.sleep(0.25)
+        return get_service_url(force=True)
+
 
 def load_chat_config():
     try:
@@ -73,6 +134,11 @@ def get_service_url(force=False):
         _service_url_ts = time.time()
         return _service_url
     if _service_url and not force and time.time() - _service_url_ts < 20:
+        return _service_url
+    state_url, _ = read_service_state()
+    if state_url:
+        _service_url = state_url
+        _service_url_ts = time.time()
         return _service_url
     try:
         out = subprocess.check_output(
@@ -119,8 +185,18 @@ def cached_fetch(key, url, ttl):
 
 def get_auth_header():
     try:
-        with open(SERVICE_CONFIG, "r", encoding="utf-8") as f:
-            password = json.load(f)["password"]
+        password = ""
+        try:
+            with open(SERVICE_CONFIG, "r", encoding="utf-8") as f:
+                password = (json.load(f) or {}).get("password") or ""
+        except Exception:
+            password = ""
+        if not password:
+            _, password = read_service_state()
+        if not password:
+            password = _service_password
+        if not password:
+            raise ValueError("no service password")
         token = base64.b64encode(f"opencode:{password}".encode()).decode()
         return "Basic " + token
     except Exception as exc:
@@ -241,10 +317,14 @@ class Handler(BaseHTTPRequestHandler):
             url = get_service_url(force=(attempt == 1))
             auth = get_auth_header()
             if not url or not auth:
-                return self._send(
-                    502,
-                    json.dumps({"error": "OpenCode service is not running. Start it with: opencode service start"}),
-                )
+                if attempt == 0:
+                    url = ensure_opencode_service(force=True)
+                    auth = get_auth_header()
+                if not url or not auth:
+                    return self._send(
+                        502,
+                        json.dumps({"error": "OpenCode service is not running. Start it with: opencode service start"}),
+                    )
             u = urllib.parse.urlsplit(url)
             host, port = u.hostname, u.port or (443 if u.scheme == "https" else 80)
             headers = {"Authorization": auth, "Accept": "text/event-stream" if is_sse else "application/json"}
@@ -779,7 +859,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    get_service_url()
+    if not get_service_url(force=True):
+        ensure_opencode_service(force=True)
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     print(f"AI WorkStation Mobile server: http://127.0.0.1:{PORT} -> {get_service_url()}", flush=True)

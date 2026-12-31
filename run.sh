@@ -10,12 +10,12 @@ find_opencode() {
     printf '%s\n' "$OPENCODE_BIN"
     return
   fi
-  if command -v opencode >/dev/null 2>&1; then
-    command -v opencode
-    return
-  fi
   if [ -x "$HOME/.opencode/bin/opencode" ]; then
     printf '%s\n' "$HOME/.opencode/bin/opencode"
+    return
+  fi
+  if command -v opencode >/dev/null 2>&1; then
+    command -v opencode
     return
   fi
   printf '%s\n' "$HOME/.opencode/bin/opencode"
@@ -27,9 +27,53 @@ if [ ! -x "$OPENCODE_BIN" ]; then
   exit 1
 fi
 
-# Make sure the OpenCode background service is running.
-"$OPENCODE_BIN" service status >/dev/null 2>&1 || \
+# Make sure the OpenCode background service is running and answering.
+service_password() {
+  python3 - "$HOME" <<'PY' 2>/dev/null
+import json, os, sys
+home = sys.argv[1]
+for rel in (".local/state/opencode/service.json", ".config/opencode/service.json"):
+    try:
+        with open(os.path.join(home, rel), "r", encoding="utf-8") as f:
+            p = (json.load(f) or {}).get("password") or ""
+        if p:
+            print(p)
+            break
+    except Exception:
+        pass
+PY
+}
+
+service_url() {
+  state="$HOME/.local/state/opencode/service.json"
+  python3 - "$state" <<'PY' 2>/dev/null
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        raw = json.load(f) or {}
+    url = raw.get("url") or ((raw.get("urls") or [""])[0])
+    if url:
+        print(url)
+except Exception:
+    pass
+PY
+}
+
+service_ready() {
+  url="$1"
+  [ -n "$url" ] || return 1
+  pw="$(service_password)"
+  [ -n "$pw" ] || return 1
+  curl -fsS --max-time 3 -u "opencode:$pw" "$url/api/info" >/dev/null 2>&1
+}
+
+if ! service_ready "$(service_url)"; then
   "$OPENCODE_BIN" service start >/dev/null 2>&1 || true
+  for i in $(seq 1 40); do
+    if service_ready "$(service_url)"; then break; fi
+    sleep 0.25
+  done
+fi
 
 # Start local chat server if needed (or restart it if it is not answering).
 if ! curl -s -o /dev/null "$URL/ping"; then
@@ -49,16 +93,6 @@ for i in $(seq 1 30); do
   if curl -s -o /dev/null "$URL/api/session?limit=1"; then break; fi
   sleep 0.25
 done
-
-# Open OpenCode terminal alongside the app when a graphical terminal is available.
-# In Omalauncher the terminal is not needed: the app talks to the background service.
-if [ "${AI_WS_MOBILE_LAUNCHER:-0}" != "1" ]; then
-  if command -v gnome-terminal >/dev/null 2>&1; then
-    gnome-terminal --title="OpenCode" -- bash -lc "\"$OPENCODE_BIN\"; exec bash" >/dev/null 2>&1 &
-  elif command -v x-terminal-emulator >/dev/null 2>&1; then
-    x-terminal-emulator -T "OpenCode" -e bash -lc "\"$OPENCODE_BIN\"; exec bash" >/dev/null 2>&1 &
-  fi
-fi
 
 find_browser() {
   if [ -n "${BROWSER_BIN:-}" ] && command -v "$BROWSER_BIN" >/dev/null 2>&1; then

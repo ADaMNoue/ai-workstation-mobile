@@ -288,7 +288,7 @@
     updateLeftEdgeNum();
   }
 
-  async function ensureGeneralTopic() {
+  async function ensureGeneralTopic(silent = false) {
     let id = '';
     try { id = localStorage.getItem('oc-chat-general-topic') || ''; } catch (_) {}
     let topic = state.topics.find((t) => t.id === id);
@@ -303,15 +303,16 @@
           state.topics.unshift(topic);
         }
       } catch (err) {
-        toast('Не удалось создать тему «ОБЩАЯ»: ' + err.message);
-        return state.generalId;
+        if (!silent) toast('Не удалось создать тему «ОБЩАЯ»: ' + err.message);
+        return null;
       }
     }
     if (topic) {
       state.generalId = topic.id;
       try { localStorage.setItem('oc-chat-general-topic', topic.id); } catch (_) {}
+      return state.generalId;
     }
-    return state.generalId;
+    return null;
   }
 
   function openDialog({ title, body, okText = 'Сохранить', danger = false, onOk, dialogClass = '' }) {
@@ -393,18 +394,39 @@
   }
 
   async function loadTopics() {
-    if (state.topicsLoading) return;
+    if (state.topicsLoading) return false;
     state.topicsLoading = true;
     try {
       const res = await api('/session?limit=100');
       const items = res?.data || [];
       items.sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
       state.topics = items;
+      if (!state.generalId) {
+        const g = items.find((t) => String(t.title || '').trim().toUpperCase() === 'ОБЩАЯ');
+        if (g) state.generalId = g.id;
+      }
+      if (state.activeId && !items.some((t) => t.id === state.activeId)) {
+        const fallback = state.generalId || (items[0]?.id || '');
+        if (fallback) {
+          state.activeId = fallback;
+          try { localStorage.setItem('oc-chat-active-topic', fallback); } catch (_) {}
+          resetSessionViewState();
+          renderTopics();
+          state._lastMsgSig = '';
+          loadMessages(fallback, true).catch(() => {});
+          syncSessionState(fallback).catch(() => {});
+          return true;
+        }
+        state.activeId = null;
+        try { localStorage.setItem('oc-chat-active-topic', ''); } catch (_) {}
+      }
       renderTopics();
+      return true;
     } catch (_) {
       if (!state.topics.length) {
         els.sideList.innerHTML = '<div class="side-empty">Не удалось загрузить темы</div>';
       }
+      return false;
     } finally {
       state.topicsLoading = false;
     }
@@ -2551,7 +2573,7 @@
         <div class="settings-pane" data-set-pane="about">
           <div class="about-block">
             <div class="about-title"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
-            <div class="about-line"><span>Версия:</span> Ver 0.0.1b (мобильная версия)</div>
+            <div class="about-line"><span>Версия:</span> Ver 0.0.1c (мобильная версия)</div>
             <div class="about-line"><span>Автор:</span> Adam Noue</div>
             <div class="about-line"><span>Назначение:</span> мобильный клиент для работы с ИИ-агентом OpenCode (агент Build и другие агенты OpenCode, рабочая папка /root).</div>
             <div class="about-line"><span>Подключение:</span> OpenCode — полная работа чата, тем, инструментов и потока событий. OpenAI-совместимый и другой HTTP API — сохранение настроек и проверка подключения.</div>
@@ -3182,20 +3204,25 @@
     loadFreeModels();
     async function bootTopics(attempt = 0) {
       try {
-        await loadTopics();
-        await ensureGeneralTopic();
+        const loaded = await loadTopics();
+        const gid = loaded ? await ensureGeneralTopic(true) : null;
+        if (!loaded || !gid) {
+          if (attempt < 120) setTimeout(() => bootTopics(attempt + 1), 1000);
+          return;
+        }
         renderTopics();
         let savedId = '';
         try { savedId = localStorage.getItem('oc-chat-active-topic') || ''; } catch (_) {}
-        const target = (savedId && state.topics.some((t) => t.id === savedId)) ? savedId : state.generalId;
+        const target = (savedId && state.topics.some((t) => t.id === savedId)) ? savedId : gid;
         if (target) {
           state.activeId = target;
+          try { localStorage.setItem('oc-chat-active-topic', target); } catch (_) {}
           renderTopics();
           loadMessages(target).catch(() => {});
           syncSessionState(target).catch(() => {});
         }
       } catch (e) {
-        if (attempt < 20) setTimeout(() => bootTopics(attempt + 1), 1000);
+        if (attempt < 120) setTimeout(() => bootTopics(attempt + 1), 1000);
       }
     }
     bootTopics();
