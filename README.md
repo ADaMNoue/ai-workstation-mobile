@@ -72,7 +72,7 @@
 
 https://www.donationalerts.com/r/adamnoue
 
-![DonationAlerts QR](donationalerts-qr.png)
+![DonationAlerts QR](donationalerts-qr.svg)
 
 ## Установка (Arch Linux / Omalauncher)
 
@@ -119,5 +119,6 @@ cd ai-workstation-mobile
 - `app.js`, `style.css`, `index.html` — интерфейс приложения.
 - `run.sh` — запуск сервера и Chromium.
 - `chrome-for-testing-config.json` — конфиг Chrome for Testing (скрывает тестовую плашку).
-- `donationalerts-qr.png` — QR-код поддержки проекта.
+- `donationalerts-qr.svg` — QR-код поддержки проекта.
+- `silk.svg` — текстура «Шёлк».
 - `screenshots/` — скриншоты приложения (`main.png`, `settings.png`, `about.png`, `connection.png`).

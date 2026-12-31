@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Local web server for the AI WorkStation Mobile app.
-
-Serves the static UI on 127.0.0.1 and proxies /api/* to the running OpenCode
-service (adding the Basic auth header from ~/.config/opencode/service.json),
-including its SSE event stream.
-"""
+# Local web server for the AI WorkStation Mobile app.
+# Serves the static UI on 127.0.0.1 and proxies /api/* to the running OpenCode
+# service (adding the Basic auth header from ~/.config/opencode/service.json),
+# including its SSE event stream.
 import base64
 import datetime
 import http.client

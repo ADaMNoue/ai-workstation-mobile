@@ -2348,7 +2348,7 @@
     const t = cfg.texture || 'default';
     if (t === 'default') return { backgroundImage: '', backgroundSize: '', backgroundRepeat: '', backgroundBlendMode: '' };
     if (t === 'none') return { backgroundImage: 'none', backgroundSize: '', backgroundRepeat: '', backgroundBlendMode: '' };
-    if (t === 'silk') return { backgroundImage: "url('/silk.png')", backgroundSize: '24px 24px', backgroundRepeat: 'repeat', backgroundBlendMode: 'overlay' };
+    if (t === 'silk') return { backgroundImage: "url('/silk.svg')", backgroundSize: '24px 24px', backgroundRepeat: 'repeat', backgroundBlendMode: 'overlay' };
     if (t === 'linen') return { backgroundImage: 'repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0, rgba(255,255,255,.04) 2px, transparent 2px, transparent 8px)', backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
     if (t === 'dots') return { backgroundImage: 'radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px)', backgroundSize: '10px 10px', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
     if (t === 'lines') return { backgroundImage: 'repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0, rgba(255,255,255,.05) 1px, transparent 1px, transparent 8px)', backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundBlendMode: 'normal' };
@@ -2583,7 +2583,7 @@
           <div class="about-donate">
             <div class="about-line"><span>Поддержать проект:</span> <a class="about-donate-link" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener">https://www.donationalerts.com/r/adamnoue</a></div>
             <a class="about-donate-qr" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener" title="Открыть DonationAlerts">
-              <img src="/donationalerts-qr.png" alt="QR-код DonationAlerts">
+              <img src="/donationalerts-qr.svg" alt="QR-код DonationAlerts">
             </a>
           </div>
         </div>

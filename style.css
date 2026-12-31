@@ -86,7 +86,7 @@ button:disabled { opacity: .4; cursor: default; }
   display: flex; height: 100vh; width: 100%; overflow: hidden;
   gap: var(--panel-gap); padding: var(--panel-gap);
   background-color: var(--denim-base);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -102,7 +102,7 @@ button:disabled { opacity: .4; cursor: default; }
   min-height: 0;
   transition: margin-left .22s ease;
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -329,7 +329,7 @@ button:disabled { opacity: .4; cursor: default; }
   min-height: 0;
   transition: margin-right .22s ease;
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -360,7 +360,7 @@ button:disabled { opacity: .4; cursor: default; }
   z-index: 60; display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 78px; padding: 0;
   background: var(--denim-limit, #3b5a86);
-  background-image: url('/silk.png'); background-size: 24px 24px; background-blend-mode: overlay;
+  background-image: url('/silk.svg'); background-size: 24px 24px; background-blend-mode: overlay;
   color: #ffffff; border: 2px solid var(--panel-border, #d8e2f2);
   box-shadow: 0 2px 8px rgba(0,0,0,.28);
   opacity: .94; transition: opacity .15s, filter .15s;
@@ -455,7 +455,7 @@ button:disabled { opacity: .4; cursor: default; }
   flex: 0 0 auto; margin: 8px; padding: 8px 10px;
   border: 2px solid var(--panel-border);
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -550,7 +550,7 @@ button:disabled { opacity: .4; cursor: default; }
   flex: 1; min-width: 0; display: flex; flex-direction: column;
   gap: var(--panel-gap);
   background-color: var(--denim-base);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -565,7 +565,7 @@ button:disabled { opacity: .4; cursor: default; }
   min-height: 38px; padding: 6px 20px;
   border: 2px solid var(--panel-border);
   background-color: var(--denim-limit);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -663,7 +663,7 @@ button:disabled { opacity: .4; cursor: default; }
   min-height: 0; display: flex; flex-direction: column;
   border: 2px solid var(--panel-border);
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -993,7 +993,7 @@ button:disabled { opacity: .4; cursor: default; }
   min-height: 44px; padding: 6px 16px;
   border: 2px solid var(--panel-border);
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -1032,7 +1032,7 @@ button:disabled { opacity: .4; cursor: default; }
   border: 2px solid var(--panel-border);
   border-radius: 10px;
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -1055,7 +1055,7 @@ button:disabled { opacity: .4; cursor: default; }
   transition: transform .24s ease;
   z-index: 46;
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -1096,7 +1096,7 @@ button:disabled { opacity: .4; cursor: default; }
   position: absolute; top: -58px; width: 68px; height: 56px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--denim-limit, #3b5a86);
-  background-image: url('/silk.png'); background-size: 24px 24px; background-blend-mode: overlay;
+  background-image: url('/silk.svg'); background-size: 24px 24px; background-blend-mode: overlay;
   color: #ffffff; border: 2px solid var(--panel-border, #d8e2f2); border-bottom: none;
   border-radius: 12px 12px 0 0;
   line-height: 1; white-space: nowrap;
@@ -1280,7 +1280,7 @@ button.cal-cell:hover { background: rgba(255,255,255,.08); }
   margin: 0 10px 10px; padding: 8px;
   border: 2px solid var(--panel-border);
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
@@ -1325,7 +1325,7 @@ button.cal-cell:hover { background: rgba(255,255,255,.08); }
   display: flex;
   flex-direction: column;
   background-color: var(--denim-sidebar);
-  background-image: url('/silk.png');
+  background-image: url('/silk.svg');
   background-repeat: repeat;
   background-size: 24px 24px;
   background-blend-mode: overlay;
