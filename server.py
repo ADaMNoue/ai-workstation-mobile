@@ -11,12 +11,14 @@ import http.client
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -163,6 +165,7 @@ DEFAULT_CITY = "Екатеринбург"
 DEFAULT_LAT, DEFAULT_LON = 56.85733, 60.61529
 _widget_cache = {}
 _limits_cache = {"stats": None, "balances": None, "activeModel": None, "models": None}
+_pr_cache = {"data": None, "ts": 0.0}
 _cache_lock = threading.Lock()
 
 
@@ -267,6 +270,31 @@ def get_cny_rub_rate():
 
 def get_usd_rub_rate():
     return get_cbr_rates().get("USD")
+
+
+def read_github_token():
+    path = os.path.join(HOME, ".git-credentials")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or "github.com" not in line:
+                    continue
+                try:
+                    parsed = urllib.parse.urlsplit(line)
+                    user = urllib.parse.unquote(parsed.username or "")
+                    password = urllib.parse.unquote(parsed.password or "")
+                except Exception:
+                    continue
+                candidates = [password, user]
+                for token in candidates:
+                    if token and (token.startswith(("ghp_", "Ghp_", "github_pat_", "gho_", "ghu_", "ghs_")) or len(token) > 20):
+                        if token.startswith("Ghp_"):
+                            token = "ghp_" + token[4:]
+                        return token.strip()
+    except Exception:
+        pass
+    return ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -668,6 +696,72 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self._send(502, json.dumps({"error": str(exc), "symbol": symbol, "interval": interval}))
 
+    def _widget_pr(self, query=""):
+        now = time.time()
+        params = urllib.parse.parse_qs(query)
+        force = (params.get("force") or [""])[0] == "1"
+        if not force:
+            with _cache_lock:
+                hit = _pr_cache.get("data")
+                if hit is not None and now - _pr_cache.get("ts", 0) < 60:
+                    return self._send(200, json.dumps(hit, ensure_ascii=False))
+        token = read_github_token()
+        if not token:
+            return self._send(200, json.dumps({"ok": False, "error": "GitHub token not found"}, ensure_ascii=False))
+        try:
+            req = urllib.request.Request(
+                "https://api.github.com/notifications?all=true&per_page=50",
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "AIWorkStationMobile/1.0",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                return self._send(200, json.dumps({"ok": False, "error": "GitHub token rejected"}, ensure_ascii=False))
+            if exc.code == 403:
+                return self._send(200, json.dumps({"ok": False, "error": "GitHub API rate limit"}, ensure_ascii=False))
+            return self._send(200, json.dumps({"ok": False, "error": "Failed to load notifications"}, ensure_ascii=False))
+        except Exception:
+            return self._send(200, json.dumps({"ok": False, "error": "Failed to load notifications"}, ensure_ascii=False))
+        items = []
+        if isinstance(raw, list):
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                subject = entry.get("subject") if isinstance(entry.get("subject"), dict) else {}
+                if subject.get("type") != "PullRequest":
+                    continue
+                repo = entry.get("repository") if isinstance(entry.get("repository"), dict) else {}
+                repo_name = repo.get("full_name") or ""
+                subject_url = subject.get("url") or ""
+                match = re.search(r"/repos/[^/]+/[^/]+/(pulls|issues)/(\d+)", subject_url)
+                number = int(match.group(2)) if match else None
+                if match and match.group(1) == "pulls":
+                    url = f"https://github.com/{repo_name}/pull/{number}"
+                elif match:
+                    url = f"https://github.com/{repo_name}/issues/{number}"
+                else:
+                    url = f"https://github.com/{repo_name}" if repo_name else ""
+                items.append({
+                    "id": entry.get("id"),
+                    "repo": repo_name,
+                    "title": subject.get("title") or "",
+                    "reason": entry.get("reason") or "",
+                    "unread": bool(entry.get("unread")),
+                    "updated_at": entry.get("updated_at") or "",
+                    "url": url,
+                    "number": number,
+                })
+        result = {"ok": True, "notifications": items}
+        with _cache_lock:
+            _pr_cache["data"] = result
+            _pr_cache["ts"] = now
+        return self._send(200, json.dumps(result, ensure_ascii=False))
+
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
@@ -681,6 +775,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._widget_weather(parsed.query)
         if path == "/widget/lunc":
             return self._widget_lunc(parsed.query)
+        if path == "/widget/pr":
+            return self._widget_pr(parsed.query)
         if path == "/config/connection":
             return self._get_connection()
         if path == "/config/connection/test":
@@ -839,6 +935,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/open-browser":
             try:
                 subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/?token={urllib.parse.quote(AUTH_TOKEN)}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, json.dumps({"ok": True}))
+            except Exception as exc:
+                return self._send(200, json.dumps({"ok": False, "error": str(exc)}))
+        if path == "/open-link":
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(length) if length else b"{}"
+            try:
+                data = json.loads(body.decode("utf-8"))
+                url = str(data.get("url") or "").strip()
+                parsed_url = urllib.parse.urlsplit(url)
+                if parsed_url.scheme != "https" or parsed_url.hostname not in ("github.com", "www.github.com"):
+                    return self._send(400, json.dumps({"ok": False, "error": "invalid url"}))
+                subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._send(200, json.dumps({"ok": True}))
             except Exception as exc:
                 return self._send(200, json.dumps({"ok": False, "error": str(exc)}))

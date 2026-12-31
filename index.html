@@ -141,7 +141,7 @@
         </div>
       </div>
 
-      <div class="widget-drawers" id="dashboardPanel" aria-label="Interface language, time, weather, calendar and LUNC/USD chart">
+      <div class="widget-drawers" id="dashboardPanel" aria-label="Interface language, calculator, PR notifications, time, weather, calendar and LUNC/USD chart">
         <aside class="widget-panel widget-panel-language" data-widget-panel="language">
           <button class="widget-tab widget-tab-language" type="button" data-widget-tab="language" title="Language" aria-label="Language">
             <span class="widget-tab-icon lang-tab-flag" id="langTabFlag" aria-hidden="true"></span>
@@ -153,6 +153,57 @@
                 <span class="dash-tz" id="langCurrentLabel" data-no-i18n></span>
               </div>
               <div class="lang-list" id="langList" data-no-i18n></div>
+            </section>
+          </div>
+        </aside>
+        <aside class="widget-panel widget-panel-calculator" data-widget-panel="calculator">
+          <button class="widget-tab widget-tab-calculator" type="button" data-widget-tab="calculator" title="Calculator" aria-label="Calculator">
+            <span class="widget-tab-icon" aria-hidden="true">🧮</span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-calculator">
+              <div class="dash-head"><span>Calculator</span><span class="dash-tz" id="calcExpression" data-no-i18n></span></div>
+              <div class="calc-display" id="calcDisplay" data-no-i18n>0</div>
+              <div class="calc-keys" id="calcKeys">
+                <button type="button" class="calc-key calc-key-fn" data-calc="clear" title="Clear" aria-label="Clear">C</button>
+                <button type="button" class="calc-key calc-key-fn" data-calc="back" title="Backspace" aria-label="Backspace">⌫</button>
+                <button type="button" class="calc-key calc-key-fn" data-calc="percent" aria-label="%">%</button>
+                <button type="button" class="calc-key calc-key-op" data-calc="op" data-op="/" aria-label="÷">÷</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="7">7</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="8">8</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="9">9</button>
+                <button type="button" class="calc-key calc-key-op" data-calc="op" data-op="*" aria-label="×">×</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="4">4</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="5">5</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="6">6</button>
+                <button type="button" class="calc-key calc-key-op" data-calc="op" data-op="-" aria-label="−">−</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="1">1</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="2">2</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="3">3</button>
+                <button type="button" class="calc-key calc-key-op" data-calc="op" data-op="+" aria-label="+">+</button>
+                <button type="button" class="calc-key calc-key-fn" data-calc="sign" aria-label="±">±</button>
+                <button type="button" class="calc-key" data-calc="digit" data-digit="0">0</button>
+                <button type="button" class="calc-key" data-calc="dot" aria-label=".">.</button>
+                <button type="button" class="calc-key calc-key-eq" data-calc="equals" aria-label="=">=</button>
+              </div>
+            </section>
+          </div>
+        </aside>
+        <aside class="widget-panel widget-panel-pr" data-widget-panel="pr">
+          <button class="widget-tab widget-tab-pr" type="button" data-widget-tab="pr" title="PR notifications" aria-label="PR notifications">
+            <span class="widget-tab-icon" aria-hidden="true">🔔</span>
+            <span class="pr-tab-badge" id="prTabBadge" hidden></span>
+          </button>
+          <div class="widget-panel-body">
+            <section class="dash-card dash-pr">
+              <div class="dash-head">
+                <span>PR notifications</span>
+                <span class="dash-weather-tools">
+                  <span class="dash-tz" id="prStatus"></span>
+                  <button class="dash-refresh-btn" id="prRefresh" type="button" title="Refresh" aria-label="Refresh">↻</button>
+                </span>
+              </div>
+              <div class="pr-list" id="prList"><div class="dash-muted">Loading…</div></div>
             </section>
           </div>
         </aside>
