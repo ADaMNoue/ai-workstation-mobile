@@ -1,12 +1,17 @@
 # AI WorkStation Mobile
 
-Mobile/portable version of AI WorkStation — **Ver 0.1.1b**.
+Mobile/portable version of AI WorkStation — **Ver 0.1.1c**.
 
 A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode agents) running in a standalone Chromium window. The interface is served by the local `server.py` on `127.0.0.1:8741`, and requests to OpenCode are proxied through its local API. The app runs on a phone under Omalauncher and on Arch Linux.
 
 **Repository:** https://github.com/ADaMNoue/ai-workstation-mobile
 
 [Русский](README.ru.md)
+
+## What's new in 0.1.1c
+
+- **Version 0.1.1c**.
+- **Translation fix:** the interface translator now matches whole words only, so short dictionary keys no longer break other words — the weekday abbreviation “Mo” no longer turns “Mobile” into gibberish in the chat header (fixed for Russian, German, Japanese, Chinese and French too).
 
 ## What's new in 0.1.1b
 
