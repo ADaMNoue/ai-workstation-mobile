@@ -133,6 +133,37 @@ API для автоматизации:
 - `POST /config/setup` с `{"key":"AIWM1-…"}` — применить ключ настроек;
 - `POST /config/deepseek-key` с `{"apiKey":"…"}` — сохранить DeepSeek API-ключ в OpenCode (только локальный запрос с токеном AIWM).
 
+## Общая память через Яндекс Диск
+
+AIWM умеет читать общую память AI WorkStation и выгружать переписку телефона в облачную папку `AI WorkStation Cloud/AI Memory`. Для этого нужен настроенный `rclone` с remote `yandex` и установленная облачная папка:
+
+```bash
+pacman -S --needed rclone
+rclone config
+```
+
+В мастере выбери `yandex`, оставь `client_id` и `client_secret` пустыми и заверши вход в браузере. Проверка:
+
+```bash
+rclone lsd 'yandex:AI WorkStation'
+rclone ls 'yandex:AI WorkStation/AI WorkStation Cloud/AI Memory'
+```
+
+Файлы памяти на телефоне лежат в `~/AI Memory`. При каждом запуске AIWM `run.sh` запускает `tools/sync_memory.py --loop` (если установлен `rclone`). Скрипт:
+
+- забирает обновлённые файлы из `yandex:AI WorkStation/AI WorkStation Cloud/AI Memory` в `~/AI Memory` (`rclone copy --update`, без удаления локальных файлов);
+- экспортирует сессии OpenCode в `PHONE-LATEST.md` (последние 24 реплики) и `PHONE-HISTORY.md` (полная текстовая история);
+- выгружает эти два файла обратно в облачную `AI Memory`;
+- не выгружает рассуждения, вызовы инструментов, системные сообщения и дочерние сессии.
+
+OpenCode читает `MEMORY.md`, `JOURNAL.md`, `DSH-LATEST.md`, `AIW-LATEST.md` и `PHONE-LATEST.md` через массив `instructions` в `opencode.json` — он добавляется при применении ключа `AIWM1-…`. Windows AIW при облачной синхронизации импортирует `PHONE-LATEST.md`/`PHONE-HISTORY.md` из облака в локальную `AI Memory`, а AIW и DSH включают последние сообщения телефона в контекст.
+
+Ручной запуск одного цикла без цикла:
+
+```bash
+python3 tools/sync_memory.py --once
+```
+
 ## Зависимости
 
 - `python3` (стандартная библиотека)

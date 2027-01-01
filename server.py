@@ -45,6 +45,13 @@ TOKEN_FILE = os.path.join(TOKEN_DIR, "token")
 AUTH_TOKEN = ""
 SETUP_CONFIG_PATH = os.path.join(HOME, ".config", "ai-workstation-mobile", "setup.json")
 SETUP_KEY_PREFIX = "AIWM1-"
+MEMORY_INSTRUCTIONS = (
+    "~/AI Memory/MEMORY.md",
+    "~/AI Memory/JOURNAL.md",
+    "~/AI Memory/DSH-LATEST.md",
+    "~/AI Memory/AIW-LATEST.md",
+    "~/AI Memory/PHONE-LATEST.md",
+)
 
 
 def create_auth_token():
@@ -297,6 +304,13 @@ def write_opencode_model(provider, model):
     model_ref = model if "/" in model else f"{provider}/{model}"
     cfg["$schema"] = "https://opencode.ai/config.json"
     cfg["model"] = model_ref
+    instructions = cfg.get("instructions")
+    if not isinstance(instructions, list):
+        instructions = []
+    for entry in MEMORY_INSTRUCTIONS:
+        if entry not in instructions:
+            instructions.append(entry)
+    cfg["instructions"] = instructions
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     tmp = cfg_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

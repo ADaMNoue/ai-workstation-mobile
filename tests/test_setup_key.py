@@ -169,6 +169,7 @@ def main():
         "$schema": "https://opencode.ai/config.json",
         "model": "opencode/old-model",
         "theme": "keep-me",
+        "instructions": ["custom.md"],
     })
 
     service_port = free_port()
@@ -221,6 +222,10 @@ def main():
         cfg = json.loads((home / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
         check(cfg.get("model") == "deepseek/deepseek-flash", "opencode.json: модель обновлена")
         check(cfg.get("theme") == "keep-me", "opencode.json: остальные поля сохранены")
+        instructions = cfg.get("instructions") or []
+        check("custom.md" in instructions, "opencode.json: прежние instructions сохранены")
+        check("~/AI Memory/MEMORY.md" in instructions, "opencode.json: добавлена инструкция памяти MEMORY.md")
+        check("~/AI Memory/PHONE-LATEST.md" in instructions, "opencode.json: добавлена инструкция последних сообщений телефона")
         setup_record = json.loads((home / ".config" / "ai-workstation-mobile" / "setup.json").read_text(encoding="utf-8"))
         check(setup_record.get("modelRef") == "deepseek/deepseek-flash", "сохранён setup.json")
         check(FAKE_SECRET not in json.dumps(setup_record), "setup.json не содержит секретов")

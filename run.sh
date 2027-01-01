@@ -82,6 +82,7 @@ fi
 
 # Start local chat server if needed (or restart it if it is not answering).
 SERVER_PID=""
+MEMORY_SYNC_PID=""
 TOKEN_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/ai-workstation-mobile/token"
 read_token() {
   cat "$TOKEN_FILE" 2>/dev/null || true
@@ -111,6 +112,12 @@ if ! ping_ok; then
 fi
 TOKEN="$(read_token)"
 APP_URL="$URL/?token=$TOKEN"
+
+# Keep the phone's AI Memory synchronized with Yandex Disk while the app is open.
+if [ -f "$DIR/tools/sync_memory.py" ] && command -v rclone >/dev/null 2>&1; then
+  nohup python3 "$DIR/tools/sync_memory.py" --loop >> "$DIR/memory-sync.log" 2>&1 9>&- &
+  MEMORY_SYNC_PID=$!
+fi
 
 find_browser() {
   if [ -n "${BROWSER_BIN:-}" ] && command -v "$BROWSER_BIN" >/dev/null 2>&1; then
@@ -148,6 +155,9 @@ if BROWSER="$(find_browser)"; then
     if [ -n "${SERVER_PID:-}" ]; then
       kill "$SERVER_PID" >/dev/null 2>&1 || true
       wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    if [ -n "${MEMORY_SYNC_PID:-}" ]; then
+      kill "$MEMORY_SYNC_PID" >/dev/null 2>&1 || true
     fi
     pkill -f '^python3 /root/.local/share/ai-workstation-mobile/server.py$' >/dev/null 2>&1 || true
     rm -f "$TOKEN_FILE" "${TOKEN_FILE}.tmp" 2>/dev/null || true
