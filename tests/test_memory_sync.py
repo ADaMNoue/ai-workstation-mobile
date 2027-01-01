@@ -131,8 +131,68 @@ def main():
             module.rclone_path = original_path
         check(topics == 1 and messages == 4 and not errors, "sync_once выполнил экспорт без ошибок")
         check(any(call[:2] == ["fake-rclone", "copy"] for call in calls), "rclone copy: загрузка AI Memory из облака")
-        check(sum(1 for call in calls if call[:2] == ["fake-rclone", "copyto"]) == 2, "rclone copyto: выгрузка PHONE-LATEST и PHONE-HISTORY")
+        check(sum(1 for call in calls if call[:2] == ["fake-rclone", "copyto"]) == 4, "rclone copyto: выгрузка PHONE-LATEST, PHONE-HISTORY, структуры работы и файла работы с памятью")
+        guide = local / "Aiwm_memory_structure.md"
+        check(guide.is_file(), "создан файл Aiwm_memory_structure.md (как AIWM работает с памятью)")
+        guide_text = guide.read_text(encoding="utf-8") if guide.is_file() else ""
+        check("агент: AIWM" in guide_text and "## Как я читаю память" in guide_text and "## Как я пишу в память" in guide_text, "файл работы с памятью заполнен")
+        check(any("--include" in call and "*_memory_structure.md" in call for call in calls), "чужие файлы работы с памятью забираются из AI Team")
+        check(any("_memory_structure.md" in arg and call[:2] == ["fake-rclone", "copyto"] for call in calls for arg in call), "файл работы с памятью уходит в облачную папку AI Team")
         check(any("AI WorkStation/AI WorkStation Cloud/AI Memory" in arg for call in calls for arg in call), "используется правильный путь облака")
+        structure = local / "Aiwm_work_structure.md"
+        check(structure.is_file(), "создан файл структуры работы Aiwm_work_structure.md")
+        structure_text = structure.read_text(encoding="utf-8") if structure.is_file() else ""
+        check("агент: AIWM" in structure_text and "## Что умею" in structure_text and "## Чему учусь у других" in structure_text, "структура работы заполнена (кто я, что умею, как учусь)")
+        check(any("AI Team" in arg for call in calls for arg in call), "структура уходит в отдельную облачную папку AI Team")
+        check(any("--include" in call and "*_work_structure.md" in call for call in calls), "чужие структуры забираются из AI Team (--include *_work_structure.md)")
+
+        # Режим совместного обучения выключен целиком (обе семьи).
+        team_cfg = pathlib.Path(module.TEAM_CONFIG_PATH)
+        team_cfg.parent.mkdir(parents=True, exist_ok=True)
+        team_cfg.write_text(json.dumps({"teamLearning": "off", "memoryLearning": "off", "teamCloudPath": ""}), encoding="utf-8")
+        check(module.read_team_settings()["teamLearning"] == "off", "настройка teamLearning читается из файла")
+        check(module.read_team_settings()["memoryLearning"] == "off", "настройка memoryLearning читается из файла")
+        check(module.team_learning_enabled() is False, "режим совместного обучения выключается настройкой")
+        check(module.memory_learning_enabled() is False, "обучение работе с памятью выключается настройкой")
+        calls.clear()
+        module.subprocess.run = fake_run
+        module.rclone_path = lambda: "fake-rclone"
+        try:
+            module.sync_once()
+        finally:
+            module.subprocess.run = original_run
+            module.rclone_path = original_path
+        check(sum(1 for call in calls if call[:2] == ["fake-rclone", "copyto"]) == 2,
+              "режим выключен: структуры не выгружаются (только PHONE-LATEST и PHONE-HISTORY)")
+        check(not any("--include" in call and "*_work_structure.md" in call for call in calls),
+              "режим выключен: чужие структуры не забираются")
+        check(not any("--include" in call and "*_memory_structure.md" in call for call in calls),
+              "режим выключен: чужие файлы о работе с памятью не забираются")
+        check(not any("_memory_structure.md" in arg and call[:2] == ["fake-rclone", "copyto"] for call in calls for arg in call),
+              "режим выключен: файл о работе с памятью не выгружается")
+
+        # Выключено только обучение работе с памятью: структуры работы продолжают обмениваться.
+        team_cfg.write_text(json.dumps({"teamLearning": "on", "memoryLearning": "off", "teamCloudPath": ""}), encoding="utf-8")
+        calls.clear()
+        module.subprocess.run = fake_run
+        module.rclone_path = lambda: "fake-rclone"
+        try:
+            module.sync_once()
+        finally:
+            module.subprocess.run = original_run
+            module.rclone_path = original_path
+        check(sum(1 for call in calls if call[:2] == ["fake-rclone", "copyto"]) == 3,
+              "обучение работе с памятью выключено: выгружаются LATEST, HISTORY и структура работы")
+        check(any("--include" in call and "*_work_structure.md" in call for call in calls),
+              "обучение работе с памятью выключено: чужие структуры работы забираются")
+        check(not any("--include" in call and "*_memory_structure.md" in call for call in calls),
+              "обучение работе с памятью выключено: чужие файлы о работе с памятью не забираются")
+        check(not any("_memory_structure.md" in arg and call[:2] == ["fake-rclone", "copyto"] for call in calls for arg in call),
+              "обучение работе с памятью выключено: свой файл о работе с памятью не выгружается")
+        # Свой путь к облаку в настройке.
+        team_cfg.write_text(json.dumps({"teamLearning": "on", "teamCloudPath": "My Cloud/Shared"}), encoding="utf-8")
+        check(module.team_remote_path() == "My Cloud/Shared/AI Team",
+              "свой путь облачного хранилища в настройке меняет папку AI Team")
         print("\nALL MEMORY SYNC TESTS PASSED")
         return 0
     finally:

@@ -44,7 +44,20 @@ TOKEN_DIR = os.path.join(HOME, ".cache", "ai-workstation-mobile")
 TOKEN_FILE = os.path.join(TOKEN_DIR, "token")
 AUTH_TOKEN = ""
 SETUP_CONFIG_PATH = os.path.join(HOME, ".config", "ai-workstation-mobile", "setup.json")
+# Режим совместного обучения структуре работы: включён/выключен и свой путь к облаку.
+# Тот же файл читает tools/sync_memory.py (обмен структурами работы в облачной папке AI Team).
+TEAM_CONFIG_PATH = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"),
+    "ai-workstation",
+    "team.json",
+)
 SETUP_KEY_PREFIX = "AIWM1-"
+# Общая память AI WorkStation (файлы попадают в instructions OpenCode):
+#   MEMORY.md — ядро; INDEX.md — каталог малых блоков (blocks/*.md читать по требованию);
+#   WORKLOG.md — подробный журнал работы AIW и его уроки (полностью — WORKLOG.jsonl);
+#   TEAM.md — сводка структур работы всех агентов (AIW и других устройств, обменивающихся через AI Team): кто что умеет, как работает;
+#   MEMORY_TEAM.md — как агенты работают с памятью и оптимизируют её (учиться друг у друга);
+#   JOURNAL.md, *-LATEST.md — журнал и последние сообщения; DIAGNOSTICS.md — протокол «отправь краш».
 MEMORY_INSTRUCTIONS = (
     "~/AI Memory/MEMORY.md",
     "~/AI Memory/JOURNAL.md",
@@ -52,6 +65,11 @@ MEMORY_INSTRUCTIONS = (
     "~/AI Memory/AIW-LATEST.md",
     "~/AI Memory/PHONE-LATEST.md",
     "~/AI Memory/MINT-LATEST.md",
+    "~/AI Memory/DIAGNOSTICS.md",
+    "~/AI Memory/INDEX.md",
+    "~/AI Memory/WORKLOG.md",
+    "~/AI Memory/TEAM.md",
+    "~/AI Memory/MEMORY_TEAM.md",
 )
 
 
@@ -171,7 +189,7 @@ def get_service_url(force=False):
     return _service_url
 
 
-DEFAULT_CITY = "Екатеринбург"
+DEFAULT_CITY = "Москва"
 DEFAULT_LAT, DEFAULT_LON = 56.85733, 60.61529
 _widget_cache = {}
 _limits_cache = {"stats": None, "balances": None, "activeModel": None, "models": None}
@@ -427,6 +445,45 @@ def write_setup_record(record):
         os.replace(tmp, SETUP_CONFIG_PATH)
     except Exception as exc:
         print(f"cannot write setup record: {exc}", file=sys.stderr)
+
+
+def read_team_settings():
+    """Режим совместного обучения структуре работы. Без файла — включён, путь по умолчанию."""
+    data = {}
+    try:
+        with open(TEAM_CONFIG_PATH, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            data = loaded
+    except Exception:
+        data = {}
+    learning = str(data.get("teamLearning") or "on").strip().lower()
+    guide_learning = str(data.get("memoryLearning") or "on").strip().lower()
+    path = str(data.get("teamCloudPath") or "").strip().strip("/")
+    return {
+        "teamLearning": "off" if learning == "off" else "on",
+        "memoryLearning": "off" if guide_learning == "off" else "on",
+        "teamCloudPath": path,
+    }
+
+
+def write_team_settings(settings):
+    record = {
+        "teamLearning": "off" if str(settings.get("teamLearning") or "on").strip().lower() == "off" else "on",
+        "memoryLearning": "off" if str(settings.get("memoryLearning") or "on").strip().lower() == "off" else "on",
+        "teamCloudPath": str(settings.get("teamCloudPath") or "").strip().strip("/")[:500],
+    }
+    try:
+        os.makedirs(os.path.dirname(TEAM_CONFIG_PATH), exist_ok=True)
+        tmp = TEAM_CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, TEAM_CONFIG_PATH)
+    except Exception as exc:
+        print(f"cannot write team settings: {exc}", file=sys.stderr)
+        raise
+    return record
 
 
 _cbr_cache = {"rates": None, "ts": 0.0}
@@ -981,6 +1038,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._test_connection()
         if path == "/config/setup":
             return self._get_setup()
+        if path == "/config/team":
+            return self._get_team_settings()
         if path == "/open-browser":
             try:
                 subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/?token={urllib.parse.quote(AUTH_TOKEN)}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1024,6 +1083,28 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True,
             "setup": record,
             "deepSeekKeyPresent": state,
+        }, ensure_ascii=False))
+
+    def _get_team_settings(self):
+        return self._send(200, json.dumps({
+            "ok": True,
+            "settings": read_team_settings(),
+        }, ensure_ascii=False))
+
+    def _set_team_settings(self):
+        try:
+            data = self._read_json_body()
+            record = write_team_settings(data)
+        except ValueError as exc:
+            return self._send(400, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        except Exception as exc:
+            return self._send(500, json.dumps({"ok": False, "error": "Не удалось сохранить настройки: " + str(exc)[:200]}, ensure_ascii=False))
+        message = ("Режим совместного обучения включён" if record["teamLearning"] == "on"
+                   else "Режим совместного обучения выключен")
+        return self._send(200, json.dumps({
+            "ok": True,
+            "settings": record,
+            "message": message,
         }, ensure_ascii=False))
 
     def _apply_setup_key(self):
@@ -1219,6 +1300,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._set_model()
         if path == "/config/setup":
             return self._apply_setup_key()
+        if path == "/config/team":
+            return self._set_team_settings()
         if path == "/config/deepseek-key":
             return self._save_deepseek_key()
         if path == "/config/connection":

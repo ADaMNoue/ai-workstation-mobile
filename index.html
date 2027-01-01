@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="app" id="app">
+  <div class="app sidebar-hidden inspector-hidden" id="app">
     <aside class="sidebar" id="sidebar" aria-label="Conversations">
       <div class="side-header">
         <div class="side-title">
@@ -48,7 +48,7 @@
         <div class="side-about-line"></div>
         <div class="side-about-name"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
         <div class="side-about-author">Author: Adam Noue</div>
-        <div class="side-about-version">Ver 0.0.1d</div>
+        <div class="side-about-version">Ver 0.1.1a</div>
         <a class="side-donate" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener">❤ Support the project</a>
       </div>
       <button class="edge-tab edge-tab-left" id="leftEdgeTab" type="button" title="Show/hide topics panel" aria-label="Show/hide topics panel">
@@ -137,7 +137,7 @@
         <div class="composer-repo-line">
           <a class="composer-repo-link" href="https://github.com/ADaMNoue/ai-workstation-mobile" target="_blank" rel="noopener">github.com/ADaMNoue/ai-workstation-mobile</a>
           <span class="composer-repo-sep">·</span>
-          <span class="composer-repo-version">Ver 0.0.1d</span>
+          <span class="composer-repo-version">Ver 0.1.1a</span>
         </div>
       </div>
 
@@ -153,6 +153,13 @@
                 <span class="dash-tz" id="langCurrentLabel" data-no-i18n></span>
               </div>
               <div class="lang-list" id="langList" data-no-i18n></div>
+            </section>
+            <section class="dash-card dash-themes">
+              <div class="dash-head">
+                <span>Темы оформления</span>
+                <span class="dash-tz" id="themeCurrentLabel" data-no-i18n></span>
+              </div>
+              <div class="theme-list" id="themeList" data-no-i18n></div>
             </section>
           </div>
         </aside>

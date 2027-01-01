@@ -1,12 +1,16 @@
 [Desktop Entry]
-Version=0.0.1b
+Version=1.0
 Type=Application
 Name=AI WorkStation Mobile
+Name[ru]=AI WorkStation Mobile
 GenericName=AI Workstation
-Comment=Мобильная версия AI WorkStation
-Exec=/root/.local/share/ai-workstation-mobile/run.sh
-TryExec=/root/.local/share/ai-workstation-mobile/run.sh
-Icon=/root/.local/share/ai-workstation-mobile/icon.svg
+GenericName[ru]=Рабочая станция ИИ
+Comment=AI WorkStation mobile client for Arch Linux ARM / Omalauncher
+Comment[ru]=Мобильный клиент AI WorkStation для Arch Linux ARM / Omalauncher
+Exec=@APP_DIR@/run.sh
+TryExec=@APP_DIR@/run.sh
+Icon=@APP_DIR@/icon.svg
 Terminal=false
-Categories=Development;
+Categories=Development;Utility;
+StartupWMClass=ai-workstation-mobile
 StartupNotify=true

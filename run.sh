@@ -95,7 +95,7 @@ ping_ok() {
 if ! ping_ok; then
   if curl -s -o /dev/null --max-time 2 "$URL/ping"; then
     # Old server without token auth: restart it with the reviewed server.py.
-    pkill -f '/root/.local/share/ai-workstation-mobile/server.py' >/dev/null 2>&1 || true
+    pkill -f "$DIR/server.py" >/dev/null 2>&1 || true
     sleep 0.3
   fi
   rm -f "$TOKEN_FILE"
@@ -159,7 +159,7 @@ if BROWSER="$(find_browser)"; then
     if [ -n "${MEMORY_SYNC_PID:-}" ]; then
       kill "$MEMORY_SYNC_PID" >/dev/null 2>&1 || true
     fi
-    pkill -f '^python3 /root/.local/share/ai-workstation-mobile/server.py$' >/dev/null 2>&1 || true
+    pkill -f "^python3 $DIR/server.py$" >/dev/null 2>&1 || true
     rm -f "$TOKEN_FILE" "${TOKEN_FILE}.tmp" 2>/dev/null || true
   }
   trap cleanup 0
