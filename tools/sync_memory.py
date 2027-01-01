@@ -344,7 +344,7 @@ def collect_phone_transcript():
     for session in sessions:
         session_id = session["id"]
         title = str(session.get("title") or "Без названия")[:160]
-        path = f"/api/session/{urllib.parse.quote(session_id, safe='')}/message?limit=1000&order=desc"
+        path = f"/api/session/{urllib.parse.quote(session_id, safe='')}/message?limit=100&order=desc"
         try:
             messages_response = api_get(base_url, password, path)
         except Exception:

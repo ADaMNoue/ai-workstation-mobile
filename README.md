@@ -1,12 +1,19 @@
 # AI WorkStation Mobile
 
-Mobile/portable version of AI WorkStation — **Ver 0.1.1a**.
+Mobile/portable version of AI WorkStation — **Ver 0.1.1b**.
 
 A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode agents) running in a standalone Chromium window. The interface is served by the local `server.py` on `127.0.0.1:8741`, and requests to OpenCode are proxied through its local API. The app runs on a phone under Omalauncher and on Arch Linux.
 
 **Repository:** https://github.com/ADaMNoue/ai-workstation-mobile
 
 [Русский](README.ru.md)
+
+## What's new in 0.1.1b
+
+- **Version 0.1.1b**.
+- **Stability:** one OpenCode version is used everywhere (v2.6.7); `/usr/local/bin/opencode` is linked to it, so the app and background service no longer restart each other with a `version-mismatch`.
+- **Memory sync:** `tools/sync_memory.py` requests at most 100 messages per session (API maximum is 200) instead of 1000 — the repeating `400 Bad Request` is gone.
+- **No interface flicker:** removed the message fade-in animation, replaced the constantly repainting animated edge-tab gradient with a static frame, throttled streaming Markdown repaints to one per animation frame, and update the top bar/activity metadata only when values actually change.
 
 ## What's new in 0.1.1a
 
