@@ -81,6 +81,7 @@ if ! service_ready "$(service_url)"; then
 fi
 
 # Start local chat server if needed (or restart it if it is not answering).
+SERVER_PID=""
 TOKEN_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/ai-workstation-mobile/token"
 read_token() {
   cat "$TOKEN_FILE" 2>/dev/null || true
@@ -102,6 +103,7 @@ if ! ping_ok; then
     tail -n 200 "$DIR/server.log" > "$DIR/server.log.old" 2>/dev/null || true
   fi
   nohup python3 "$DIR/server.py" >"$DIR/server.log" 2>&1 9>&- &
+  SERVER_PID=$!
   for i in $(seq 1 30); do
     if ping_ok; then break; fi
     sleep 0.2
@@ -140,6 +142,20 @@ if BROWSER="$(find_browser)"; then
   if [ -f "$RUN_LOG" ] && [ "$(wc -c < "$RUN_LOG" 2>/dev/null || echo 0)" -gt 200000 ]; then
     tail -n 400 "$RUN_LOG" > "$RUN_LOG.tmp" 2>/dev/null && mv -f "$RUN_LOG.tmp" "$RUN_LOG" 2>/dev/null || true
   fi
+  cleanup() {
+    if [ "${RUN_CLEANED:-0}" = "1" ]; then return; fi
+    RUN_CLEANED=1
+    if [ -n "${SERVER_PID:-}" ]; then
+      kill "$SERVER_PID" >/dev/null 2>&1 || true
+      wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    pkill -f '^python3 /root/.local/share/ai-workstation-mobile/server.py$' >/dev/null 2>&1 || true
+    rm -f "$TOKEN_FILE" "${TOKEN_FILE}.tmp" 2>/dev/null || true
+  }
+  trap cleanup 0
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  trap 'exit 129' HUP
   if [ "${AI_WS_MOBILE_LAUNCHER:-0}" = "1" ]; then
     # Launch Chromium once. Closing the window ends the app; only a crash
     # (non-zero exit) gets a single restart, not an endless reopen loop.
@@ -156,7 +172,8 @@ if BROWSER="$(find_browser)"; then
     fi
     exit 0
   fi
-  exec "$BROWSER" $EXTRA --app="$APP_URL" --class=ai-workstation-mobile --window-size=1160,840 "$@"
+  "$BROWSER" $EXTRA --app="$APP_URL" --class=ai-workstation-mobile --window-size=1160,840 "$@" >> "$RUN_LOG" 2>&1
+  exit 0
 elif command -v xdg-open >/dev/null 2>&1; then
   exec xdg-open "$URL"
 else
