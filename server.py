@@ -51,6 +51,7 @@ MEMORY_INSTRUCTIONS = (
     "~/AI Memory/DSH-LATEST.md",
     "~/AI Memory/AIW-LATEST.md",
     "~/AI Memory/PHONE-LATEST.md",
+    "~/AI Memory/MINT-LATEST.md",
 )
 
 

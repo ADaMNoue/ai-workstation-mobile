@@ -25,8 +25,10 @@ LOCAL_DIR = pathlib.Path(os.environ.get("AIWM_MEMORY_LOCAL_DIR") or (HOME / "AI 
 REMOTE = os.environ.get("AIWM_MEMORY_REMOTE") or "yandex"
 REMOTE_PATH = os.environ.get("AIWM_MEMORY_REMOTE_PATH") or "AI WorkStation/AI WorkStation Cloud/AI Memory"
 INTERVAL = max(5.0, float(os.environ.get("AIWM_MEMORY_INTERVAL") or 30))
-LATEST_FILE = "PHONE-LATEST.md"
-HISTORY_FILE = "PHONE-HISTORY.md"
+PREFIX = os.environ.get("AIWM_MEMORY_PREFIX") or "PHONE"
+SOURCE_LABEL = os.environ.get("AIWM_MEMORY_SOURCE") or "на телефоне"
+LATEST_FILE = PREFIX + "-LATEST.md"
+HISTORY_FILE = PREFIX + "-HISTORY.md"
 LATEST_MESSAGES = 24
 LATEST_MESSAGE_CHARS = 4000
 
@@ -148,9 +150,9 @@ def collect_phone_transcript():
 
 def render_history(conversations, generated_at):
     lines = [
-        "# AI WorkStation Mobile — история переписки",
+        "# AI WorkStation — история переписки (" + SOURCE_LABEL + ")",
         "",
-        "Источник: OpenCode на телефоне. Обновлено: " + generated_at,
+        "Источник: OpenCode " + SOURCE_LABEL + ". Обновлено: " + generated_at,
         "В файл включены только сообщения пользователя и финальные текстовые ответы ассистента;",
         "рассуждения, вызовы инструментов и их результаты не выгружаются.",
         "",
@@ -178,10 +180,10 @@ def render_latest(conversations, generated_at):
     messages.sort(key=lambda item: item[0])
     messages = messages[-LATEST_MESSAGES:]
     lines = [
-        "# AI WorkStation Mobile — последние сообщения",
+        "# AI WorkStation — последние сообщения (" + SOURCE_LABEL + ")",
         "",
         "Обновлено: " + generated_at,
-        "Последние сообщения из OpenCode на телефоне; полная история — PHONE-HISTORY.md.",
+        "Последние сообщения из OpenCode " + SOURCE_LABEL + "; полная история — " + HISTORY_FILE + ".",
         "В файл включены только реплики пользователя и текстовые ответы ассистента.",
         "",
     ]
