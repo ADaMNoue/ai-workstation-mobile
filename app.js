@@ -2825,6 +2825,12 @@
           <div class="settings-row"><span>Текущий адрес</span><div class="settings-static" id="setConnEffective">${escapeHtml(conn.effectiveUrl || 'не найден')}</div></div>
           <div class="settings-row"><span>Файл авторизации OpenCode</span><div class="settings-static">${escapeHtml(conn.serviceConfig || '')}</div></div>
           <div class="settings-row"><span>Исполняемый файл OpenCode</span><div class="settings-static">${escapeHtml(conn.opencodeBin || '')}</div></div>
+          <label class="settings-row"><span>Ключ настройки AIWM</span><input class="modal-input settings-input" id="setSetupKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIWM1-..."></label>
+          <div class="settings-row settings-row-actions"><span></span><button type="button" class="secondary settings-reset-btn" id="setApplySetupKey" title="Применить ключ AIWM1-...">Применить ключ</button></div>
+          <div class="settings-hint" id="setSetupKeyStatus"></div>
+          <label class="settings-row"><span>DeepSeek API-ключ</span><input class="modal-input settings-input" id="setDeepSeekKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..."></label>
+          <div class="settings-row settings-row-actions"><span></span><button type="button" class="secondary settings-reset-btn" id="setSaveDeepSeekKey" title="Сохранить DeepSeek API-ключ в OpenCode">Сохранить ключ DeepSeek</button></div>
+          <div class="settings-hint" id="setDeepSeekKeyStatus"></div>
           <div class="settings-row settings-row-actions"><span>Проверка</span><button type="button" class="secondary settings-reset-btn" id="setTestConn" title="Проверить подключение к сервису">Проверить подключение</button></div>
           <div class="settings-row settings-row-actions"><span>Русский ввод</span><button type="button" class="secondary settings-reset-btn" id="setOpenBrowser" title="Открыть приложение в браузере Android с системной клавиатурой">Открыть в браузере телефона</button></div>
           <div class="settings-hint" id="setConnStatus">OpenCode is the only connection mode. Sessions, tools and events work through the local OpenCode service.</div>
@@ -2975,6 +2981,58 @@
         if (status) status.textContent = d.ok ? ('Подключение OK: ' + (d.url || '') + (d.health ? ' / ответ: ' + d.health : '')) : ('Ошибка подключения: ' + (d.error || 'неизвестно'));
       } catch (e) {
         if (status) status.textContent = 'Ошибка проверки: ' + e.message;
+      }
+    });
+
+    const applySetupKeyBtn = document.getElementById('setApplySetupKey');
+    applySetupKeyBtn?.addEventListener('click', async () => {
+      const status = document.getElementById('setSetupKeyStatus');
+      const input = document.getElementById('setSetupKey');
+      const key = (input?.value || '').trim();
+      if (!key) {
+        if (status) status.textContent = 'Вставь ключ AIWM1-...';
+        return;
+      }
+      if (status) status.textContent = 'Применяю ключ...';
+      try {
+        const r = await fetch('/config/setup', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({key})
+        });
+        const d = await r.json();
+        if (status) status.textContent = d.ok ? (d.message || ('Ключ применён: ' + (d.model || ''))) : ('Ошибка: ' + (d.error || 'неизвестно'));
+        if (d.ok) {
+          try { await loadModels(); } catch (_) {}
+          toast('Ключ AIWM применён');
+        }
+      } catch (e) {
+        if (status) status.textContent = 'Ошибка применения ключа: ' + e.message;
+      }
+    });
+
+    const saveDeepSeekKeyBtn = document.getElementById('setSaveDeepSeekKey');
+    saveDeepSeekKeyBtn?.addEventListener('click', async () => {
+      const status = document.getElementById('setDeepSeekKeyStatus');
+      const input = document.getElementById('setDeepSeekKey');
+      const apiKey = (input?.value || '').trim();
+      if (!apiKey) {
+        if (status) status.textContent = 'Вставь DeepSeek API-ключ';
+        return;
+      }
+      if (status) status.textContent = 'Сохраняю ключ в OpenCode...';
+      try {
+        const r = await fetch('/config/deepseek-key', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({apiKey})
+        });
+        const d = await r.json();
+        if (status) status.textContent = d.ok ? (d.message || 'DeepSeek API-ключ сохранён') : ('Ошибка: ' + (d.error || 'неизвестно'));
+        if (d.ok && input) input.value = '';
+        if (d.ok) toast('DeepSeek API-ключ сохранён');
+      } catch (e) {
+        if (status) status.textContent = 'Ошибка сохранения ключа: ' + e.message;
       }
     });
 

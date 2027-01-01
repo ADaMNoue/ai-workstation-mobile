@@ -115,6 +115,24 @@ cd ai-workstation-mobile
 
 Для Omalauncher можно скопировать `ai-workstation-mobile.desktop` в `~/.local/share/applications/` и при необходимости поправить пути в `Exec=`/`TryExec=`/`Icon=`.
 
+### Ключ первичной настройки `AIWM1-…`
+
+Ключ создаётся из исходников командой:
+
+```bash
+python3 tools/make_setup_key.py --provider deepseek --model deepseek-flash --label "Samsung S25 Ultra"
+```
+
+Полученную строку `AIWM1-…` вставь в приложении: **Настройки → Подключение → Ключ настройки AIWM → Применить ключ**. Приложение запишет модель `deepseek/deepseek-flash` в `~/.config/opencode/opencode.json` (остальные поля конфигурации сохраняются) и переключит последнюю активную сессию OpenCode на неё. Ключ не содержит API-ключ DeepSeek и ничего не отправляет в интернет.
+
+Если в OpenCode ещё нет DeepSeek API-ключа, приложение сообщит об этом. Вставь ключ в поле **DeepSeek API-ключ** и нажми **Сохранить ключ DeepSeek** — AIWM сохранит его в OpenCode через `POST /api/credential` (нужен OpenCode v2.6.7+). API-ключ не пишется в настройки AIWM, не выводится в интерфейс и не передаётся в этот репозиторий. Для версии OpenCode старше v2.6.7 используй `/connect` или `opencode auth login deepseek --method key`.
+
+API для автоматизации:
+
+- `GET /config/setup` — текущий сохранённый набор настроек и наличие DeepSeek-ключа в OpenCode;
+- `POST /config/setup` с `{"key":"AIWM1-…"}` — применить ключ настроек;
+- `POST /config/deepseek-key` с `{"apiKey":"…"}` — сохранить DeepSeek API-ключ в OpenCode (только локальный запрос с токеном AIWM).
+
 ## Зависимости
 
 - `python3` (стандартная библиотека)

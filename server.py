@@ -43,6 +43,8 @@ PORT = int(os.environ.get("OPENCODE_CHAT_PORT", "8741"))
 TOKEN_DIR = os.path.join(HOME, ".cache", "ai-workstation-mobile")
 TOKEN_FILE = os.path.join(TOKEN_DIR, "token")
 AUTH_TOKEN = ""
+SETUP_CONFIG_PATH = os.path.join(HOME, ".config", "ai-workstation-mobile", "setup.json")
+SETUP_KEY_PREFIX = "AIWM1-"
 
 
 def create_auth_token():
@@ -229,6 +231,187 @@ def opencode_api_request(method, path, payload=None, timeout=8):
 
 def opencode_api_json(path, timeout=8):
     return opencode_api_request("GET", path, timeout=timeout)
+
+
+def _b64url_decode(text):
+    padding = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode(text + padding)
+
+
+def decode_setup_key(token):
+    """Разбирает переносимый ключ первичной настройки AIWM1-... без секретов."""
+    value = re.sub(r"\s+", "", str(token or ""))
+    if not value.startswith(SETUP_KEY_PREFIX):
+        raise ValueError("Ключ должен начинаться с AIWM1-")
+    payload = value[len(SETUP_KEY_PREFIX):]
+    if not payload or len(payload) > 12000:
+        raise ValueError("Некорректная длина ключа")
+    try:
+        raw = _b64url_decode(payload)
+        data = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("Ключ повреждён: " + str(exc)) from exc
+    if not isinstance(data, dict) or data.get("type") != "aiwm-setup":
+        raise ValueError("Это не ключ настройки AIWM")
+    if data.get("v") != 1:
+        raise ValueError("Неподдерживаемая версия ключа")
+    if str(data.get("backend") or "opencode") != "opencode":
+        raise ValueError("Поддерживается только OpenCode")
+    provider = str(data.get("provider") or "").strip()
+    model = str(data.get("model") or "").strip()
+    if not provider or not model:
+        raise ValueError("В ключе не указаны provider и model")
+    if "/" in model:
+        provider_from_model, model = model.split("/", 1)
+        if provider and provider_from_model != provider:
+            raise ValueError("provider и model в ключе противоречат друг другу")
+        provider = provider_from_model
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", provider):
+        raise ValueError("Некорректный provider")
+    if not re.fullmatch(r"[A-Za-z0-9._:/@+-]{1,160}", model):
+        raise ValueError("Некорректная модель")
+    agent = str(data.get("agent") or "build").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", agent):
+        agent = "build"
+    return {
+        "provider": provider,
+        "model": model,
+        "modelRef": provider + "/" + model,
+        "agent": agent,
+        "label": str(data.get("label") or "AIWM")[:80],
+    }
+
+
+def write_opencode_model(provider, model):
+    """Обновляет model в opencode.json, сохраняя остальные поля конфигурации."""
+    cfg_path = os.path.join(HOME, ".config", "opencode", "opencode.json")
+    cfg = {}
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                raise ValueError("config root is not an object")
+        except Exception:
+            raise ValueError("Cannot parse opencode.json; the file was left unchanged")
+    model_ref = model if "/" in model else f"{provider}/{model}"
+    cfg["$schema"] = "https://opencode.ai/config.json"
+    cfg["model"] = model_ref
+    os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+    tmp = cfg_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    try:
+        os.chmod(tmp, 0o600)
+    except Exception:
+        pass
+    os.replace(tmp, cfg_path)
+    return model_ref
+
+
+def apply_model_config(provider, model):
+    """Пишет модель в opencode.json и переключает на неё последнюю активную сессию."""
+    model_ref = write_opencode_model(provider, model)
+    if "/" in model_ref:
+        sel_provider, sel_model = model_ref.split("/", 1)
+    else:
+        sel_provider, sel_model = provider, model
+    try:
+        sessions = opencode_api_json("/api/session?limit=100") or {}
+        data = sessions.get("data") if isinstance(sessions, dict) else sessions
+        sid = None
+        if isinstance(data, list):
+            roots = [
+                s for s in data
+                if isinstance(s, dict)
+                and (s.get("location") or {}).get("directory") == HOME
+                and s.get("outcome") != "failed"
+                and (s.get("time") or {}).get("idle") is not None
+            ]
+            roots.sort(key=lambda s: (s.get("time") or {}).get("updated") or 0)
+            if roots:
+                sid = roots[-1].get("id")
+        if sid:
+            opencode_api_request(
+                "POST",
+                f"/api/session/{urllib.parse.quote(str(sid), safe='')}/model",
+                {"model": {"providerID": sel_provider, "id": sel_model}},
+            )
+    except Exception as exc:
+        print(f"cannot update active session model: {exc}", file=sys.stderr)
+    return model_ref
+
+
+def deepseek_credential_state():
+    """True — ключ DeepSeek есть в OpenCode, False — нет, None — проверить не удалось."""
+    creds = opencode_api_json("/api/credential", timeout=10)
+    if not isinstance(creds, dict):
+        return None
+    items = creds.get("data")
+    if not isinstance(items, list):
+        return None
+    for entry in items:
+        if not isinstance(entry, dict) or entry.get("integrationID") != "deepseek":
+            continue
+        value = entry.get("value") if isinstance(entry.get("value"), dict) else {}
+        if value.get("type") == "key" and str(value.get("key") or "").strip():
+            return True
+    return False
+
+
+def create_deepseek_credential(api_key, label="AIWM DeepSeek"):
+    """Создаёт ключ DeepSeek в OpenCode через POST /api/credential (v2.6.7+)."""
+    key = str(api_key or "").strip()
+    if len(key) < 16 or len(key) > 300 or any(ch.isspace() for ch in key):
+        raise ValueError("Некорректный DeepSeek API-ключ")
+    if not get_service_url(force=True):
+        ensure_opencode_service(force=True)
+    if not get_service_url(force=True):
+        raise RuntimeError("Сервис OpenCode не запущен")
+    result = opencode_api_request(
+        "POST",
+        "/api/credential",
+        {
+            "integrationID": "deepseek",
+            "value": {"type": "key", "key": key},
+            "label": str(label or "AIWM DeepSeek")[:80],
+            "activate": True,
+        },
+        timeout=15,
+    )
+    if result is None:
+        raise RuntimeError("OpenCode не принял DeepSeek-ключ")
+    if isinstance(result, dict) and result.get("error"):
+        raise RuntimeError(str(result.get("error"))[:300])
+    if deepseek_credential_state() is not True:
+        raise RuntimeError("OpenCode сохранил ответ, но DeepSeek-ключ не найден в списке")
+    return True
+
+
+def read_setup_record():
+    try:
+        with open(SETUP_CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_setup_record(record):
+    try:
+        os.makedirs(os.path.dirname(SETUP_CONFIG_PATH), exist_ok=True)
+        tmp = SETUP_CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        try:
+            os.chmod(tmp, 0o600)
+        except Exception:
+            pass
+        os.replace(tmp, SETUP_CONFIG_PATH)
+    except Exception as exc:
+        print(f"cannot write setup record: {exc}", file=sys.stderr)
 
 
 _cbr_cache = {"rates": None, "ts": 0.0}
@@ -781,6 +964,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._get_connection()
         if path == "/config/connection/test":
             return self._test_connection()
+        if path == "/config/setup":
+            return self._get_setup()
         if path == "/open-browser":
             try:
                 subprocess.Popen(["xdg-open", f"http://127.0.0.1:{PORT}/?token={urllib.parse.quote(AUTH_TOKEN)}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -803,6 +988,95 @@ class Handler(BaseHTTPRequestHandler):
             "workspace": os.getcwd(),
             "agent": "build"
         }))
+
+    def _read_json_body(self):
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length > 65536:
+            raise ValueError("Слишком большой запрос")
+        body = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except Exception:
+            raise ValueError("bad json")
+        if not isinstance(data, dict):
+            raise ValueError("bad json")
+        return data
+
+    def _get_setup(self):
+        record = read_setup_record()
+        state = deepseek_credential_state()
+        return self._send(200, json.dumps({
+            "ok": True,
+            "setup": record,
+            "deepSeekKeyPresent": state,
+        }, ensure_ascii=False))
+
+    def _apply_setup_key(self):
+        try:
+            data = self._read_json_body()
+            setup = decode_setup_key(data.get("key"))
+        except ValueError as exc:
+            return self._send(400, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        if not get_service_url(force=True):
+            ensure_opencode_service(force=True)
+        if not get_service_url(force=True):
+            return self._send(503, json.dumps({"ok": False, "error": "Сервис OpenCode не запущен"}, ensure_ascii=False))
+        try:
+            model_ref = apply_model_config(setup["provider"], setup["model"])
+        except ValueError as exc:
+            return self._send(400, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        except Exception as exc:
+            return self._send(502, json.dumps({"ok": False, "error": "Не удалось записать настройки OpenCode: " + str(exc)[:200]}, ensure_ascii=False))
+        state = deepseek_credential_state()
+        record = {
+            "version": 1,
+            "backend": "opencode",
+            "provider": setup["provider"],
+            "model": setup["model"],
+            "modelRef": model_ref,
+            "agent": setup["agent"],
+            "label": setup["label"],
+            "appliedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "deepSeekKeyPresent": state,
+        }
+        write_setup_record(record)
+        if state is False:
+            message = "Ключ применён. В OpenCode нет DeepSeek API-ключа — введи его в поле «DeepSeek API-ключ»."
+        elif state is None:
+            message = "Ключ применён, но проверить DeepSeek-ключ в OpenCode не удалось."
+        else:
+            message = "Ключ применён: модель " + model_ref + ", DeepSeek API-ключ уже настроен."
+        return self._send(200, json.dumps({
+            "ok": True,
+            "message": message,
+            "provider": setup["provider"],
+            "model": model_ref,
+            "agent": setup["agent"],
+            "deepSeekKeyPresent": state,
+            "needsDeepSeekKey": state is False,
+        }, ensure_ascii=False))
+
+    def _save_deepseek_key(self):
+        try:
+            data = self._read_json_body()
+            api_key = str(data.get("apiKey") or "").strip()
+            label = str(data.get("label") or "AIWM DeepSeek (phone)").strip()[:80]
+            create_deepseek_credential(api_key, label)
+        except ValueError as exc:
+            return self._send(400, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        except Exception as exc:
+            return self._send(502, json.dumps({"ok": False, "error": str(exc)[:300]}, ensure_ascii=False))
+        record = read_setup_record()
+        if record.get("provider") and record.get("model"):
+            try:
+                apply_model_config(str(record["provider"]), str(record["model"]))
+            except Exception:
+                pass
+        return self._send(200, json.dumps({
+            "ok": True,
+            "deepSeekKeyPresent": True,
+            "message": "DeepSeek API-ключ сохранён в OpenCode.",
+        }, ensure_ascii=False))
 
     def _pick_photo(self):
         pick_dir = os.path.join(HOME, "Downloads")
@@ -928,6 +1202,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, json.dumps({"error": "unauthorized"}), close=True)
         if path == "/config/model":
             return self._set_model()
+        if path == "/config/setup":
+            return self._apply_setup_key()
+        if path == "/config/deepseek-key":
+            return self._save_deepseek_key()
         if path == "/config/connection":
             return self._set_connection()
         if path == "/pick-photo":
