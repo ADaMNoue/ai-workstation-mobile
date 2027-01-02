@@ -28,12 +28,14 @@ def main():
     js = read("app.js")
     css = read("style.css")
 
-    # --- разметка: карточка тем во вкладке с языками
-    lang_panel = html.find('data-widget-panel="language"')
+    # --- разметка: темы и языки разделены на отдельные вкладки
+    themes_panel = html.find('data-widget-panel="themes"')
     themes = html.find('id="themeList"')
-    check(lang_panel > 0 and themes > lang_panel, "карточка тем внутри вкладки с языками")
     next_panel = html.find('data-widget-panel="calculator"')
-    check(themes < next_panel, "карточка тем не вылезает в следующую вкладку")
+    check(themes_panel > 0 and themes > themes_panel and themes < next_panel,
+          "карточка тем находится в отдельной вкладке тем")
+    check("data-widget-tab=\"themes\"" in html and 'data-widget-tab="lang"' not in html, "значок тем остался, значка языков внизу нет")
+    check('id="quickLangBtn"' in html and 'function openLanguageDialog(' in js, "выбор языка открывается кнопкой на основном экране")
     check('\u0422\u0435\u043c\u044b \u043e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u044f' in html, "заголовок «Темы оформления» есть в разметке")
 
     # --- 10 тем
@@ -71,8 +73,8 @@ def main():
         check(name in ru_keys, "в словаре есть тема «%s»" % name)
 
     # --- версия
-    check("Ver 0.1.1c" in html, "версия 0.1.1c в разметке")
-    check("Ver 0.1.1c (\u043c\u043e\u0431\u0438\u043b\u044c\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f)" in js, "версия 0.1.1c в «О программе»")
+    check("Ver 0.1.1d" in html, "версия 0.1.1d в разметке")
+    check("Ver 0.1.1d (\u043c\u043e\u0431\u0438\u043b\u044c\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f)" in js, "версия 0.1.1d в «О программе»")
     check("0.0.1d" not in html, "старая версия 0.0.1d убрана из разметки")
 
     if FAILS:

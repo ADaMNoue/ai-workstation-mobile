@@ -48,7 +48,7 @@
         <div class="side-about-line"></div>
         <div class="side-about-name"><span class="brand-emblem" aria-hidden="true"><span></span><span></span></span>AI WorkStation Mobile</div>
         <div class="side-about-author">Author: Adam Noue</div>
-        <div class="side-about-version">Ver 0.1.1c</div>
+        <div class="side-about-version">Ver 0.1.1d</div>
         <a class="side-donate" href="https://www.donationalerts.com/r/adamnoue" target="_blank" rel="noopener">❤ Support the project</a>
       </div>
       <button class="edge-tab edge-tab-left" id="leftEdgeTab" type="button" title="Show/hide topics panel" aria-label="Show/hide topics panel">
@@ -86,6 +86,9 @@
             <i class="c7"></i><i class="c6"></i><i class="c5"></i>
           </div>
           <div class="composer-topbar-center">
+            <button class="emoji-btn quick-lang-btn" id="quickLangBtn" type="button" title="Language" aria-label="Language">
+              <span class="quick-lang-flag" id="quickLangFlag" aria-hidden="true"></span>
+            </button>
             <div class="emoji-anchor">
               <button class="emoji-btn" id="emojiBtn" type="button" title="Choose emoji" aria-label="Choose emoji">
                 <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
@@ -137,29 +140,29 @@
         <div class="composer-repo-line">
           <a class="composer-repo-link" href="https://github.com/ADaMNoue/ai-workstation-mobile" target="_blank" rel="noopener">github.com/ADaMNoue/ai-workstation-mobile</a>
           <span class="composer-repo-sep">·</span>
-          <span class="composer-repo-version">Ver 0.1.1c</span>
+          <span class="composer-repo-version">Ver 0.1.1d</span>
         </div>
       </div>
 
-      <div class="widget-drawers" id="dashboardPanel" aria-label="Interface language, calculator, PR notifications, time, weather, calendar and LUNC/USD chart">
-        <aside class="widget-panel widget-panel-language" data-widget-panel="language">
-          <button class="widget-tab widget-tab-language" type="button" data-widget-tab="language" title="Language" aria-label="Language">
-            <span class="widget-tab-icon lang-tab-flag" id="langTabFlag" aria-hidden="true"></span>
+      <div class="widget-drawers" id="dashboardPanel" aria-label="Themes, calculator, PR notifications, time, weather, calendar and LUNC/USD chart">
+        <aside class="widget-panel widget-panel-themes" data-widget-panel="themes">
+          <button class="widget-tab widget-tab-themes" type="button" data-widget-tab="themes" title="Темы оформления" aria-label="Темы оформления">
+            <span class="widget-tab-icon" aria-hidden="true">🎨</span>
           </button>
           <div class="widget-panel-body">
-            <section class="dash-card dash-language">
-              <div class="dash-head">
-                <span>Interface language</span>
-                <span class="dash-tz" id="langCurrentLabel" data-no-i18n></span>
-              </div>
-              <div class="lang-list" id="langList" data-no-i18n></div>
-            </section>
             <section class="dash-card dash-themes">
               <div class="dash-head">
                 <span>Темы оформления</span>
                 <span class="dash-tz" id="themeCurrentLabel" data-no-i18n></span>
               </div>
               <div class="theme-list" id="themeList" data-no-i18n></div>
+            </section>
+            <section class="dash-card dash-tabstyle">
+              <div class="dash-head">
+                <span>Стиль поля значков</span>
+                <span class="dash-tz" id="tabStyleCurrentLabel" data-no-i18n></span>
+              </div>
+              <div class="tab-style-list" id="tabStyleList" data-no-i18n></div>
             </section>
           </div>
         </aside>

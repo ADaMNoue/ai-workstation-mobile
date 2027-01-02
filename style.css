@@ -1923,3 +1923,78 @@ html[data-graffiti] .side-caption { color: var(--accent); }
 html[data-graffiti] .side-caption-plus { background: var(--accent); border-color: var(--accent); color: #000000; }
 html[data-graffiti] .lang-option.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 html[data-graffiti] .bottom-btn.on { background: var(--accent); border-color: var(--accent); color: #000000; }
+
+/* Quick language button in the full-screen chat */
+.quick-lang-btn { width: 34px; height: 34px; padding: 0; }
+.quick-lang-flag {
+  display: inline-flex; width: 28px; height: 19px;
+  border-radius: 3px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.5);
+}
+.quick-lang-flag svg { display: block; width: 100%; height: 100%; }
+@media (max-width: 560px) {
+  .quick-lang-flag { width: 25px; height: 17px; }
+}
+
+/* Icon field style settings */
+.dash-tabstyle { margin-top: 8px; }
+.tab-style-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.tab-style-preview {
+  width: 26px; height: 26px; flex: 0 0 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 16px; line-height: 1;
+}
+.tab-style-preview.normal { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.45); }
+.tab-style-preview.transparent { background: transparent; border: 1px dashed rgba(255,255,255,.5); }
+
+/* Transparent style of the bottom icon field (widget tabs) */
+body.widget-tabs-transparent .widget-tab {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  opacity: .92;
+}
+body.widget-tabs-transparent .widget-tab:hover,
+body.widget-tabs-transparent .widget-tab.dragging {
+  filter: none; opacity: 1;
+}
+body.widget-tabs-transparent .widget-tab-icon {
+  text-shadow: 0 1px 5px rgba(0,0,0,.85);
+}
+body.widget-tabs-transparent .lang-tab-flag {
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 1px 5px rgba(0,0,0,.5);
+}
+
+/* Compact language picker dialog */
+.modal.modal-language {
+  width: min(420px, 92vw);
+  height: auto;
+  max-height: min(390px, 82vh);
+  padding: 12px 12px 10px;
+}
+.modal.modal-language .modal-title { font-size: 14px; margin-bottom: 8px; }
+.modal.modal-language .modal-body { margin-bottom: 8px; flex: 0 1 auto; overflow-y: auto; }
+.modal.modal-language .modal-actions { gap: 6px; }
+.modal.modal-language .modal-btn { padding: 5px 12px; font-size: 11.5px; }
+.lang-list-modal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 2px;
+  max-height: 58vh;
+  overflow-y: auto;
+}
+.lang-list-modal .lang-option {
+  padding: 6px 8px;
+  gap: 6px;
+  font-size: 12px;
+  min-height: 34px;
+  border-radius: 7px;
+}
+.lang-list-modal .lang-option .lang-flag { width: 22px; height: 15px; flex-basis: 22px; }
+.lang-list-modal .lang-option-code { font-size: 9px; letter-spacing: .3px; }
+.lang-list-modal .lang-option-check { width: 10px; font-size: 12px; }
+@media (max-width: 380px) {
+  .lang-list-modal { grid-template-columns: 1fr; }
+}

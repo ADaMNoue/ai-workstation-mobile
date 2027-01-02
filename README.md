@@ -1,12 +1,19 @@
 # AI WorkStation Mobile
 
-Mobile/portable version of AI WorkStation — **Ver 0.1.1c**.
+Mobile/portable version of AI WorkStation — **Ver 0.1.1d**.
 
 A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode agents) running in a standalone Chromium window. The interface is served by the local `server.py` on `127.0.0.1:8741`, and requests to OpenCode are proxied through its local API. The app runs on a phone under Omalauncher and on Arch Linux.
 
 **Repository:** https://github.com/ADaMNoue/ai-workstation-mobile
 
 [Русский](README.ru.md)
+
+## What's new in 0.1.1d
+
+- **Version 0.1.1d**.
+- **Language button on the main screen:** the active language flag is a compact button in the top row of the chat screen next to the emoji/settings/attachment buttons; it opens a compact two-column language picker. Languages were removed from the bottom icon bar; themes stay on their own 🎨 tab, and the old saved tab order is migrated automatically.
+- **Icon field style:** the 🎨 Themes panel has a new “Icon field style” card with **Normal** and **Transparent** options; the choice is saved in `localStorage` (`aiws-tab-style`).
+- **Interface polish:** the language dialog is compact with a Close button; the whole-word translation fix from 0.1.1c remains.
 
 ## What's new in 0.1.1c
 
@@ -70,7 +77,7 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 - Below the input line the GitHub repository link and the app version are shown.
 
 ### Bottom widgets
-- Language tab with the flag of the active language (the first one on the left).
+- Theme tab (🎨): 10 graffiti themes, the standard theme and the “Icon field style” choice (Normal / Transparent).
 - Calculator with mouse/touch and keyboard support.
 - GitHub PR notifications (list of PR notifications, unread ones, refresh and opening in the browser). The token from `~/.git-credentials` is read only when this tab is opened, not at start.
 - Clock and date.
@@ -83,6 +90,7 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 ### Appearance
 - Light and dark themes.
 - Customization of background, font, font size, colors, transparency and borders of individual panels: topics, chat, activity, top and bottom bars.
+- Icon field style: Normal or Transparent (saved in `localStorage`).
 - Choice of AI WorkStation Mobile and user markers, chat font size setting.
 - Interface settings are stored locally in the browser (`localStorage`).
 
@@ -91,7 +99,7 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 - On every start the server creates a random access token and passes it to the page; all requests without the token (including `/config/` and `/pick-photo`) are rejected.
 - Automatic start and check of the OpenCode service (`run.sh` and `server.py`) — the app works without an open OpenCode terminal. When the app window is closed, the local `server.py` stops.
 - A button to test the connection and to open the app in the Android browser for typing with the system keyboard.
-- The interface is translated into 6 languages: Russian, English, German, Japanese, Chinese and French. Among the bottom tabs (language, calculator, PR notifications, time, weather, calendar, chart) the first one on the left is the language tab with the flag of the active language; it opens the language selection panel. The choice is stored in the browser; the language can also be set with `?lang=ru|en|de|ja|zh|fr`.
+- The interface is translated into 6 languages: Russian, English, German, Japanese, Chinese and French. The active language flag is a compact button in the top row of the chat screen; it opens the compact two-column language picker. The choice is stored in the browser; the language can also be set with `?lang=ru|en|de|ja|zh|fr`.
 - Changing the model does not touch `opencode.json` if the file cannot be parsed as JSON (for example, it contains comments); an error is shown.
 
 ### Reliability
