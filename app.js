@@ -4036,17 +4036,18 @@
       (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     applyGraffitiTheme(savedGraffitiId());
     applyTabStyle(savedTabStyle());
-    const narrowScreen = matchMedia('(max-width: 820px)').matches;
     try {
       const savedSidebar = localStorage.getItem('oc-chat-sidebar-hidden');
       const savedInspector = localStorage.getItem('oc-chat-insp-hidden');
       const savedWidgets = localStorage.getItem('oc-chat-widgets-hidden');
-      sideSetHidden(savedSidebar === null ? narrowScreen : savedSidebar === '1', { exclusive: false });
-      insSetHidden(savedInspector === null ? narrowScreen : savedInspector === '1', { exclusive: false });
+      // On a fresh profile panels start closed; only an explicit saved choice opens them.
+      sideSetHidden(savedSidebar === null ? true : savedSidebar === '1', { exclusive: false });
+      insSetHidden(savedInspector === null ? true : savedInspector === '1', { exclusive: false });
       dashSetHidden(savedWidgets === '1');
       topSetHidden(localStorage.getItem('oc-chat-top-hidden') === '1');
       insApplyFilter(localStorage.getItem('oc-chat-insp-filter') || 'all');
     } catch (_) {}
+    requestAnimationFrame(() => els.app.classList.remove('preload'));
     insRenderMeta();
     renderWelcome();
     renderLimit();

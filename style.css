@@ -92,6 +92,10 @@ button:disabled { opacity: .4; cursor: default; }
   background-blend-mode: overlay;
 }
 
+/* Until the first init pass finishes, panels must not animate from their pre-render state. */
+.app.preload .sidebar,
+.app.preload .inspector { transition: none !important; }
+
 /* ---------- Left sidebar: conversation topics ---------- */
 .sidebar {
   --panel-w: 264px;
