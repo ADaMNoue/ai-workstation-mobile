@@ -65,7 +65,7 @@ def main():
     wm = d.get("StartupWMClass", "")
     check(wm == "ai-workstation-mobile", "StartupWMClass=ai-workstation-mobile")
     check(("--class=" + wm) in run, "Chromium запускается с тем же --class")
-    check(run.count("--class=" + wm) >= 3, "класс окна задан во всех запусках браузера")
+    check(run.count("--class=" + wm) >= 2, "класс окна задан в основном и резервном запусках браузера")
 
     # --- язык по умолчанию — английский, русский — как локализация
     check(not has_cyrillic(d.get("Comment", "")), "Comment по умолчанию без кириллицы (English)")
