@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,20 @@ LATEST_FILE = PREFIX + "-LATEST.md"
 HISTORY_FILE = PREFIX + "-HISTORY.md"
 LATEST_MESSAGES = 24
 LATEST_MESSAGE_CHARS = 4000
+
+SECRET_PATTERNS = (
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
+)
+
+
+def redact_secrets(text):
+    """Убирает токены и ключи из выгружаемой переписки перед записью в общую память."""
+    value = str(text or "")
+    for pattern in SECRET_PATTERNS:
+        value = pattern.sub("[REDACTED]", value)
+    return value
 
 # Структура работы агента (самоописание) — отдельная облачная папка «AI Team», рядом с AI Memory.
 # Каждый агент пишет ТОЛЬКО свой файл, чужие — читает (их кладёт рядом rclone).
@@ -343,7 +358,7 @@ def collect_phone_transcript():
     conversations = []
     for session in sessions:
         session_id = session["id"]
-        title = str(session.get("title") or "Без названия")[:160]
+        title = redact_secrets(str(session.get("title") or "Без названия"))[:160]
         path = f"/api/session/{urllib.parse.quote(session_id, safe='')}/message?limit=100&order=desc"
         try:
             messages_response = api_get(base_url, password, path)
@@ -364,7 +379,7 @@ def collect_phone_transcript():
                 "id": str(message.get("id") or ""),
                 "time": _message_time(message),
                 "role": role,
-                "text": text,
+                "text": redact_secrets(text),
             })
         entries.sort(key=lambda item: (item["time"], 0 if item["role"] == "Пользователь" else 1))
         if entries:
