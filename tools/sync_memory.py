@@ -64,7 +64,7 @@ TEAM_CONFIG_PATH = os.environ.get("AIWM_TEAM_CONFIG") or str(
 
 
 def read_team_settings():
-    """Режим совместного обучения структуре работы. Без файла — включён, путь по умолчанию."""
+    """Режим совместного обучения структуре работы. Без файла — выключен, путь по умолчанию."""
     data = {}
     try:
         with open(TEAM_CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -73,8 +73,8 @@ def read_team_settings():
             data = loaded
     except Exception:
         data = {}
-    learning = str(data.get("teamLearning") or "on").strip().lower()
-    guide_learning = str(data.get("memoryLearning") or "on").strip().lower()
+    learning = str(data.get("teamLearning") or "off").strip().lower()
+    guide_learning = str(data.get("memoryLearning") or "off").strip().lower()
     path = str(data.get("teamCloudPath") or "").strip().strip("/")
     return {
         "teamLearning": "off" if learning == "off" else "on",

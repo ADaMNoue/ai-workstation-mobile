@@ -32,7 +32,7 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 - **Version 0.1.1a**.
 - **10 graffiti themes:** Street classic, Neon tag, Brick, Toxic, Pink spray, Chrome, Hardcore, Cobalt, Chalk and Spray sunset. They are in the language tab (the flag tab) — the “Interface themes” card right under the language list; the choice is stored in `localStorage` (`oc-chat-graffiti`), and “Standard theme” returns to the usual dark/light look.
 - A graffiti theme recolours the whole interface: background, panels, sidebar, text and accent colours; the panel texture is turned off so the colours read as flat spray paint.
-- **Learning tab:** the two independent toggles (shared learning of work structure and of memory handling) moved to a separate **Settings → Learning** tab, together with the optional cloud storage path.
+- **Learning tab:** the two independent toggles (shared learning of work structure and of memory handling) moved to a separate **Settings → Learning** tab, together with the optional cloud storage path; both are off by default and `run.sh` starts `sync_memory.py` only when one is enabled.
 - **Startup:** both side panels are now closed by default and marked hidden in the HTML from the start, so they no longer open and snap shut while the app is loading.
 - **Launcher:** `install.sh` plus the `ai-workstation-mobile.desktop` template (version of the Desktop Entry specification, `StartupWMClass`, English comment with a Russian translation, no hard-coded paths).
 
@@ -81,7 +81,7 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 - Calculator with mouse/touch and keyboard support.
 - GitHub PR notifications (list of PR notifications, unread ones, refresh and opening in the browser). The token from `~/.git-credentials` is read only when this tab is opened, not at start.
 - Clock and date.
-- Weather for the selected city.
+- Weather for the selected city (default city comes from the device time zone and is geocoded; polling pauses while the window is hidden).
 - Task calendar.
 - Binance crypto pair chart (default `LUNC/USDT`) with pair, interval and refresh rate selection.
 - The tabs are separate rounded buttons evenly spread: 3 mm from the screen edges and 3 mm between tabs; the order of the tabs can be changed by dragging and is stored in the browser.
@@ -111,10 +111,10 @@ A mobile client for the **OpenCode** AI agent (Build agent and other OpenCode ag
 
 In **Settings → Learning** there are two independent toggles:
 
-- **Shared learning of work structure** (`teamLearning`, on by default) — the device puts its own `Aiwm_work_structure.md` into the cloud folder `AI Team`, fetches work-structure files of other devices from there (for example `Aiw_work_structure.md`, `Mint_work_structure.md`, or any other `<name>_work_structure.md`) and learns from the summary `TEAM.md`;
-- **Shared learning of memory handling** (`memoryLearning`, on by default) — the same exchange for `Aiwm_memory_structure.md` and the summary `MEMORY_TEAM.md` (how each agent reads and writes memory, keeps its budget and avoids clutter).
+- **Shared learning of work structure** (`teamLearning`, off by default) — when enabled, the device puts its own `Aiwm_work_structure.md` into the cloud folder `AI Team`, fetches work-structure files of other devices from there (for example `Aiw_work_structure.md`, `Mint_work_structure.md`, or any other `<name>_work_structure.md`) and learns from the summary `TEAM.md`;
+- **Shared learning of memory handling** (`memoryLearning`, off by default) — when enabled, the same exchange for `Aiwm_memory_structure.md` and the summary `MEMORY_TEAM.md` (how each agent reads and writes memory, keeps its budget and avoids clutter).
 
-Both can be turned off separately; local files stay. The optional field **Cloud storage** sets your own cloud folder (an rclone path such as `AI Work Station/AI Work Station Cloud`); inside it the `AI Team` folder is used. When the mode is off, no upload and no fetches happen: the device keeps writing only its own `PHONE-LATEST.md` / `PHONE-HISTORY.md`.
+Both can be turned off separately; local files stay. The optional field **Cloud storage** sets your own cloud folder (an rclone path such as `AI Work Station/AI Work Station Cloud`); inside it the `AI Team` folder is used. When both modes are off (the default), `run.sh` does not start `tools/sync_memory.py` and no upload/fetch happens.
 
 ### Support the project
 - DonationAlerts link and QR code in the side panel and in **General settings → About**.
@@ -147,7 +147,7 @@ The key is generated from the sources with:
 python3 tools/make_setup_key.py --provider deepseek --model deepseek-flash --label "My phone"
 ```
 
-Paste the resulting `AIWM1-…` string into the app: **Settings → Connection → AIWM setup key → Apply key**. The app writes the model `deepseek/deepseek-flash` into `~/.config/opencode/opencode.json` (the rest of the configuration is preserved) and switches the last active OpenCode session to it. The key does not contain the DeepSeek API key and does not send anything to the internet.
+Paste the resulting `AIWM1-…` string into the app: **Settings → Connection → AIWM setup key → Apply key**. The app writes the model `deepseek/deepseek-flash` into `~/.config/opencode/opencode.json` (the rest of the configuration, including existing `instructions`, is preserved) and switches the last active OpenCode session to it. The setup key does not add any `~/AI Memory` instructions. The key does not contain the DeepSeek API key and does not send anything to the internet.
 
 If OpenCode does not have a DeepSeek API key yet, the app reports it. Paste the key into the **DeepSeek API key** field and press **Save DeepSeek key** — AIWM stores it in OpenCode via `POST /api/credential` (OpenCode v2.6.7+ required). The API key is not written into AIWM settings, is not shown in the interface and is not committed to this repository. For OpenCode older than v2.6.7 use `/connect` or `opencode auth login deepseek --method key`.
 
@@ -173,7 +173,7 @@ rclone lsd 'yandex:AI Work Station'
 rclone ls 'yandex:AI Work Station/AI Work Station Cloud/AI Memory'
 ```
 
-Memory files on the phone live in `~/AI Memory`. On every AIWM start `run.sh` launches `tools/sync_memory.py --loop` (if `rclone` is installed). The script:
+Memory files on the phone live in `~/AI Memory`. When at least one Learning toggle is enabled, `run.sh` launches `tools/sync_memory.py --loop` (if `rclone` is installed). The script:
 
 - fetches updated files from `yandex:AI Work Station/AI Work Station Cloud/AI Memory` into `~/AI Memory` (`rclone copy --update`, without deleting local files);
 - exports OpenCode sessions to `PHONE-LATEST.md` (last 24 messages) and `PHONE-HISTORY.md` (full text history);
@@ -181,7 +181,7 @@ Memory files on the phone live in `~/AI Memory`. On every AIWM start `run.sh` la
 - does not upload reasoning, tool calls, system messages and child sessions;
 - rebuilds its own work structure `Aiwm_work_structure.md` (who I am, what I can do, how I work, rules) and uploads it to the separate cloud folder `AI Team`; from there it also fetches other devices' structures (`Aiw_work_structure.md`, `Mint_work_structure.md` — read-only, never modified).
 
-OpenCode reads `MEMORY.md`, `INDEX.md`, `WORKLOG.md`, `TEAM.md`, `MEMORY_TEAM.md`, `JOURNAL.md`, `DSH-LATEST.md`, `AIW-LATEST.md`, `PHONE-LATEST.md`, `MINT-LATEST.md` and `DIAGNOSTICS.md` via the `instructions` array in `opencode.json` — it is added when the `AIWM1-…` key is applied. `INDEX.md` is the catalog of small memory blocks (`blocks/*.md` are read on demand). `WORKLOG.md` is the detailed AIW work log: what was done step by step, how it was tested and which lessons were learned (`lessons`); full records are in `WORKLOG.jsonl` (one line — one JSON). `TEAM.md` is the summary of the work structures of all agents (AIW, AIWM, AIWL): how each is arranged, what it can do, how it learns from the others; the Windows PC rebuilds it. `MEMORY_TEAM.md` is the summary of how agents work with memory and optimize it. The phone learns from this log: it reads fresh records and the lessons summary before work, and goes to `WORKLOG.jsonl` for task details. Windows AIW imports `PHONE-LATEST.md`/`PHONE-HISTORY.md` from the cloud into the local `AI Memory` during cloud sync, and AIW and DSH include the latest phone messages in the context.
+OpenCode can read `MEMORY.md`, `INDEX.md`, `WORKLOG.md`, `TEAM.md`, `MEMORY_TEAM.md`, `JOURNAL.md`, `DSH-LATEST.md`, `AIW-LATEST.md`, `PHONE-LATEST.md`, `MINT-LATEST.md` and `DIAGNOSTICS.md` via the `instructions` array in `opencode.json`; these paths are **not** added automatically by the setup key — add them manually if you use this optional memory setup. `INDEX.md` is the catalog of small memory blocks (`blocks/*.md` are read on demand). `WORKLOG.md` is the detailed AIW work log: what was done step by step, how it was tested and which lessons were learned (`lessons`); full records are in `WORKLOG.jsonl` (one line — one JSON). `TEAM.md` is the summary of the work structures of all agents (AIW, AIWM, AIWL): how each is arranged, what it can do, how it learns from the others; the Windows PC rebuilds it. `MEMORY_TEAM.md` is the summary of how agents work with memory and optimize it. The phone learns from this log: it reads fresh records and the lessons summary before work, and goes to `WORKLOG.jsonl` for task details. Windows AIW imports `PHONE-LATEST.md`/`PHONE-HISTORY.md` from the cloud into the local `AI Memory` during cloud sync, and AIW and DSH include the latest phone messages in the context.
 
 Manual single cycle:
 

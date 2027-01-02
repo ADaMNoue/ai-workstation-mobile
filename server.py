@@ -52,27 +52,6 @@ TEAM_CONFIG_PATH = os.path.join(
     "team.json",
 )
 SETUP_KEY_PREFIX = "AIWM1-"
-# Общая память AI WorkStation (файлы попадают в instructions OpenCode):
-#   MEMORY.md — ядро; INDEX.md — каталог малых блоков (blocks/*.md читать по требованию);
-#   WORKLOG.md — подробный журнал работы AIW и его уроки (полностью — WORKLOG.jsonl);
-#   TEAM.md — сводка структур работы всех агентов (AIW и других устройств, обменивающихся через AI Team): кто что умеет, как работает;
-#   MEMORY_TEAM.md — как агенты работают с памятью и оптимизируют её (учиться друг у друга);
-#   JOURNAL.md, *-LATEST.md — журнал и последние сообщения; DIAGNOSTICS.md — протокол «отправь краш».
-MEMORY_INSTRUCTIONS = (
-    "~/AI Memory/MEMORY.md",
-    "~/AI Memory/JOURNAL.md",
-    "~/AI Memory/DSH-LATEST.md",
-    "~/AI Memory/AIW-LATEST.md",
-    "~/AI Memory/PHONE-LATEST.md",
-    "~/AI Memory/MINT-LATEST.md",
-    "~/AI Memory/DIAGNOSTICS.md",
-    "~/AI Memory/INDEX.md",
-    "~/AI Memory/WORKLOG.md",
-    "~/AI Memory/TEAM.md",
-    "~/AI Memory/MEMORY_TEAM.md",
-)
-
-
 def create_auth_token():
     global AUTH_TOKEN
     AUTH_TOKEN = secrets.token_urlsafe(32)
@@ -189,8 +168,7 @@ def get_service_url(force=False):
     return _service_url
 
 
-DEFAULT_CITY = "Москва"
-DEFAULT_LAT, DEFAULT_LON = 56.85733, 60.61529
+DEFAULT_CITY = "London"
 _widget_cache = {}
 _limits_cache = {"stats": None, "balances": None, "activeModel": None, "models": None}
 _pr_cache = {"data": None, "ts": 0.0}
@@ -323,13 +301,6 @@ def write_opencode_model(provider, model):
     model_ref = model if "/" in model else f"{provider}/{model}"
     cfg["$schema"] = "https://opencode.ai/config.json"
     cfg["model"] = model_ref
-    instructions = cfg.get("instructions")
-    if not isinstance(instructions, list):
-        instructions = []
-    for entry in MEMORY_INSTRUCTIONS:
-        if entry not in instructions:
-            instructions.append(entry)
-    cfg["instructions"] = instructions
     os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
     tmp = cfg_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -448,7 +419,7 @@ def write_setup_record(record):
 
 
 def read_team_settings():
-    """Режим совместного обучения структуре работы. Без файла — включён, путь по умолчанию."""
+    """Режим совместного обучения структуре работы. Без файла — выключен, путь по умолчанию."""
     data = {}
     try:
         with open(TEAM_CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -457,8 +428,8 @@ def read_team_settings():
             data = loaded
     except Exception:
         data = {}
-    learning = str(data.get("teamLearning") or "on").strip().lower()
-    guide_learning = str(data.get("memoryLearning") or "on").strip().lower()
+    learning = str(data.get("teamLearning") or "off").strip().lower()
+    guide_learning = str(data.get("memoryLearning") or "off").strip().lower()
     path = str(data.get("teamCloudPath") or "").strip().strip("/")
     return {
         "teamLearning": "off" if learning == "off" else "on",
@@ -469,8 +440,8 @@ def read_team_settings():
 
 def write_team_settings(settings):
     record = {
-        "teamLearning": "off" if str(settings.get("teamLearning") or "on").strip().lower() == "off" else "on",
-        "memoryLearning": "off" if str(settings.get("memoryLearning") or "on").strip().lower() == "off" else "on",
+        "teamLearning": "off" if str(settings.get("teamLearning") or "off").strip().lower() == "off" else "on",
+        "memoryLearning": "off" if str(settings.get("memoryLearning") or "off").strip().lower() == "off" else "on",
         "teamCloudPath": str(settings.get("teamCloudPath") or "").strip().strip("/")[:500],
     }
     try:
@@ -904,17 +875,19 @@ class Handler(BaseHTTPRequestHandler):
     def _widget_weather(self, query):
         params = urllib.parse.parse_qs(query)
         city = (params.get("city") or [DEFAULT_CITY])[0].strip()[:80] or DEFAULT_CITY
-        lat, lon, label = DEFAULT_LAT, DEFAULT_LON, DEFAULT_CITY
-        if city.upper() != DEFAULT_CITY.upper():
-            geo_url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
-                {"name": city, "count": 1, "language": "ru", "format": "json"})
-            try:
-                geo = cached_fetch("geo-" + city.lower(), geo_url, 3600)
-                res = (geo.get("results") or [None])[0]
-                if res:
-                    lat, lon, label = res["latitude"], res["longitude"], res["name"]
-            except Exception:
-                pass
+        lang = (params.get("lang") or ["en"])[0]
+        if lang not in ("en", "ru", "de", "ja", "zh", "fr"):
+            lang = "en"
+        geo_url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
+            {"name": city, "count": 1, "language": lang, "format": "json"})
+        try:
+            geo = cached_fetch(f"geo-{lang}-{city.lower()}", geo_url, 3600)
+        except Exception as exc:
+            return self._send(502, json.dumps({"error": str(exc)}))
+        res = (geo.get("results") or [None])[0]
+        if not res:
+            return self._send(404, json.dumps({"error": "city not found"}))
+        lat, lon, label = res["latitude"], res["longitude"], res["name"]
         url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
             "latitude": lat, "longitude": lon,
             "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",

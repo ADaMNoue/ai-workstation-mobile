@@ -224,11 +224,8 @@ def main():
         check(cfg.get("theme") == "keep-me", "opencode.json: остальные поля сохранены")
         instructions = cfg.get("instructions") or []
         check("custom.md" in instructions, "opencode.json: прежние instructions сохранены")
-        check("~/AI Memory/MEMORY.md" in instructions, "opencode.json: добавлена инструкция памяти MEMORY.md")
-        check("~/AI Memory/PHONE-LATEST.md" in instructions, "opencode.json: добавлена инструкция последних сообщений телефона")
-        check("~/AI Memory/MINT-LATEST.md" in instructions, "opencode.json: добавлена инструкция последних сообщений Linux Mint")
-        check("~/AI Memory/WORKLOG.md" in instructions, "opencode.json: добавлена инструкция WORKLOG.md (журнал и уроки AIW)")
-        check("~/AI Memory/INDEX.md" in instructions, "opencode.json: добавлена инструкция INDEX.md (каталог блоков)")
+        check(not any(str(x).startswith("~/AI Memory/") for x in instructions),
+              "opencode.json: ключ настройки не добавляет личные AI Memory instructions")
         setup_record = json.loads((home / ".config" / "ai-workstation-mobile" / "setup.json").read_text(encoding="utf-8"))
         check(setup_record.get("modelRef") == "deepseek/deepseek-flash", "сохранён setup.json")
         check(FAKE_SECRET not in json.dumps(setup_record), "setup.json не содержит секретов")

@@ -116,6 +116,12 @@ def main():
         check("Второй вопрос" in history and "Привет с телефона" in history, "PHONE-HISTORY содержит полную переписку")
         check(latest.index("Привет с телефона") < latest.index("Ответ OpenCode") < latest.index("Второй вопрос") < latest.index("Второй ответ"), "порядок сообщений хронологический")
 
+        check(module.read_team_settings()["teamLearning"] == "off" and module.read_team_settings()["memoryLearning"] == "off",
+              "без файла настроек совместное обучение выключено по умолчанию")
+        team_cfg = pathlib.Path(module.TEAM_CONFIG_PATH)
+        team_cfg.parent.mkdir(parents=True, exist_ok=True)
+        team_cfg.write_text(json.dumps({"teamLearning": "on", "memoryLearning": "on", "teamCloudPath": ""}), encoding="utf-8")
+
         calls = []
         original_run = module.subprocess.run
         original_path = module.rclone_path

@@ -113,10 +113,18 @@ fi
 TOKEN="$(read_token)"
 APP_URL="$URL/?token=$TOKEN"
 
-# Keep the phone's AI Memory synchronized with Yandex Disk while the app is open.
+# Optional local/cloud memory sync (Settings → Learning). Off by default: only starts when a
+# team/memory learning mode is explicitly enabled in ~/.config/ai-workstation/team.json.
+TEAM_CFG="$HOME/.config/ai-workstation/team.json"
 if [ -f "$DIR/tools/sync_memory.py" ] && command -v rclone >/dev/null 2>&1; then
-  nohup python3 -u "$DIR/tools/sync_memory.py" --loop >> "$DIR/memory-sync.log" 2>&1 9>&- &
-  MEMORY_SYNC_PID=$!
+  memory_sync=0
+  if [ -f "$TEAM_CFG" ] && { grep -q '"teamLearning"[[:space:]]*:[[:space:]]*"on"' "$TEAM_CFG" || grep -q '"memoryLearning"[[:space:]]*:[[:space:]]*"on"' "$TEAM_CFG"; }; then
+    memory_sync=1
+  fi
+  if [ "$memory_sync" = "1" ]; then
+    nohup python3 -u "$DIR/tools/sync_memory.py" --loop >> "$DIR/memory-sync.log" 2>&1 9>&- &
+    MEMORY_SYNC_PID=$!
+  fi
 fi
 
 find_browser() {
@@ -138,7 +146,9 @@ if BROWSER="$(find_browser)"; then
   if [ "$(id -u)" -eq 0 ]; then
     EXTRA="--no-sandbox --test-type"
   fi
-  EXTRA="$EXTRA --no-first-run --no-default-browser-check --disable-infobars --disable-session-crashed-bubble --disable-gpu --chrome-for-testing-config=$DIR/chrome-for-testing-config.json"
+  # Own Chromium profile: with the shared one, an already-open Chromium takes the window over,
+  # this launch returns at once and cleanup stops the server.
+  EXTRA="$EXTRA --user-data-dir=$DIR/browser-profile --no-first-run --no-default-browser-check --disable-infobars --disable-session-crashed-bubble --disable-gpu --chrome-for-testing-config=$DIR/chrome-for-testing-config.json"
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     EXTRA="$EXTRA --ozone-platform=wayland"
   fi
