@@ -111,7 +111,7 @@ if ! ping_ok; then
   done
 fi
 TOKEN="$(read_token)"
-APP_URL="$URL/?token=$TOKEN"
+APP_URL="$URL/?token=$TOKEN&v=$(date +%s)"
 
 # Optional local/cloud memory sync (Settings → Learning). Off by default: only starts when a
 # team/memory learning mode is explicitly enabled in ~/.config/ai-workstation/team.json.
