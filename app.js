@@ -4037,12 +4037,10 @@
     applyGraffitiTheme(savedGraffitiId());
     applyTabStyle(savedTabStyle());
     try {
-      const savedSidebar = localStorage.getItem('oc-chat-sidebar-hidden');
-      const savedInspector = localStorage.getItem('oc-chat-insp-hidden');
       const savedWidgets = localStorage.getItem('oc-chat-widgets-hidden');
-      // On a fresh profile panels start closed; only an explicit saved choice opens them.
-      sideSetHidden(savedSidebar === null ? true : savedSidebar === '1', { exclusive: false });
-      insSetHidden(savedInspector === null ? true : savedInspector === '1', { exclusive: false });
+      // Side panels always start closed at launch (as designed); they open only on a user tap.
+      sideSetHidden(true, { exclusive: false });
+      insSetHidden(true, { exclusive: false });
       dashSetHidden(savedWidgets === '1');
       topSetHidden(localStorage.getItem('oc-chat-top-hidden') === '1');
       insApplyFilter(localStorage.getItem('oc-chat-insp-filter') || 'all');
